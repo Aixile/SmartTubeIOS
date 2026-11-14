@@ -92,12 +92,15 @@ extension InnerTubeAPI {
 
     /// Fetches the list of channels the authenticated user subscribes to (requires auth).
     ///
-    /// Strategy:
-    ///  1. `/guide` endpoint with TV client + auth — returns the TV sidebar guide which
-    ///     includes every subscribed channel with avatar thumbnail URLs via guideEntryRenderer.
-    ///  2. If that yields no channels, fall back to parsing unique channels from the
-    ///     TVHTML5 video-tile subscription feed (channel IDs + names, no avatars).
+    /// TV subscription tabs contain the full channel list. The guide can contain
+    /// only paid memberships, so it must not take precedence over those tabs.
     public func fetchSubscribedChannels() async throws -> [Channel] {
+        var subscriptionsBody = makeBody(client: tvClientContext)
+        subscriptionsBody["browseId"] = "FEsubscriptions"
+        let subscriptions = try await postTV(endpoint: "browse", body: subscriptionsBody)
+        let tabChannels = parseTVSubscriptionChannels(from: subscriptions)
+        if !tabChannels.isEmpty { return tabChannels }
+
         // Primary: TV guide sidebar — includes subscribed channels with avatar thumbnails
         let guideBody = makeBody(client: tvClientContext)
         let guideData = try await postTV(endpoint: "guide", body: guideBody)
@@ -109,10 +112,7 @@ extension InnerTubeAPI {
 
         // Fallback: TV subscription video-tile feed — extract unique channels (no avatars)
         tubeLog.notice("fetchSubscribedChannels: guide returned 0 — falling back to video tile parse")
-        var tvBody = makeBody(client: tvClientContext)
-        tvBody["browseId"] = "FEsubscriptions"
-        let tvData = try await postTV(endpoint: "browse", body: tvBody)
-        return parseSubscribedChannels(from: tvData)
+        return parseSubscribedChannels(from: subscriptions)
     }
 
     /// Fetches watch history (requires auth).

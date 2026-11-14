@@ -325,10 +325,18 @@ extension InnerTubeAPI {
         }
         if authToken != nil {
             do {
-                var body = makeBody(client: tvClientContext)
+                var fields = (tvClientContext["client"] as? [String: Any]) ?? [:]
+                fields["clientVersion"] = InnerTubeClients.TVHistory.version
+                fields["userAgent"] = InnerTubeClients.TVHistory.userAgent
+                fields["clientScreen"] = "WATCH"
+                if let visitorData { fields["visitorData"] = visitorData }
+                var context: [String: Any] = ["html5Preference": "HTML5_PREF_WANTS"]
+                if let timestamp = await fetchSignatureTimestampIfNeeded() { context["signatureTimestamp"] = timestamp }
+                var body = makeBody(client: ["client": fields])
                 body["videoId"] = videoId
                 body["racyCheckOk"] = true
                 body["contentCheckOk"] = true
+                body["playbackContext"] = ["contentPlaybackContext": context]
                 let data = try await postTV(endpoint: "player", body: body)
                 if let urls = Self.historyTrackingURLs(from: data) { return urls }
             } catch {

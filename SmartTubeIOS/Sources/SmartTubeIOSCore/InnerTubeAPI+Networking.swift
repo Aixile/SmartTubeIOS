@@ -134,7 +134,11 @@ extension InnerTubeAPI {
             body["continuation"] = token
         }
         if includeVisitorData, let visitor = visitorData {
-            body["visitorData"] = visitor
+            var context = client
+            var fields = context["client"] as? [String: Any] ?? [:]
+            fields["visitorData"] = visitor
+            context["client"] = fields
+            body["context"] = context
         }
         if includePoToken, let pot = poToken {
             body["serviceIntegrityDimensions"] = ["poToken": pot]
@@ -891,7 +895,13 @@ extension InnerTubeAPI {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(InnerTubeClients.TV.nameID, forHTTPHeaderField: "X-YouTube-Client-Name")
-        request.setValue(InnerTubeClients.TV.version, forHTTPHeaderField: "X-YouTube-Client-Version")
+        let client = (body["context"] as? [String: Any])?["client"] as? [String: Any]
+        request.setValue(
+            client?["clientVersion"] as? String ?? InnerTubeClients.TV.version,
+            forHTTPHeaderField: "X-YouTube-Client-Version")
+        if let userAgent = client?["userAgent"] as? String {
+            request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        }
         if let token = resolvedToken {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }

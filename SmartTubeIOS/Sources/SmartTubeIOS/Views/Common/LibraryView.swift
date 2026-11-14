@@ -94,13 +94,10 @@ public struct LibraryView: View {
                             .font(.system(size: 22, weight: .semibold))
                             .padding(.horizontal, 20)
                             .frame(height: 56)
-                            .background(
-                                (isSelected || focusedSection == sec) ? Color.primary : Color.secondary.opacity(0.15),
-                                in: RoundedRectangle(cornerRadius: 16)
-                            )
-                            .foregroundStyle(
-                                (isSelected || focusedSection == sec) ? Color(white: 0) : Color.primary
-                            )
+                            .foregroundStyle(focusedSection == sec ? Color.black : Color.white)
+                            .appGlassSurface(
+                                cornerRadius: 18, tint: isSelected ? Color.indigo.opacity(0.3) : nil,
+                                prominent: focusedSection == sec, interactive: true)
                     }
                     .buttonStyle(TVHomeNavigationButtonStyle())
                     .focusEffectDisabled()
@@ -112,6 +109,7 @@ public struct LibraryView: View {
                     .focused($focusedSection, equals: sec)
                 }
             }
+            .appGlassGrouping(spacing: 12)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -148,6 +146,17 @@ public struct LibraryView: View {
                     let videos = browseVM.videoGroups.flatMap { $0.videos }
                         .filter { !applyHideShorts || !$0.isShort }
                     ScrollView {
+                        if selectedSection == .history, WatchHistorySync.shared.pendingCount > 0 {
+                            Button("Sync \(WatchHistorySync.shared.pendingCount) new watches to YouTube") {
+                                WatchHistorySync.shared.retry()
+                            }
+                            .accessibilityIdentifier(AccessibilityID.History.sync)
+                            .padding()
+                        }
+                        if selectedSection == .history, let error = browseVM.error {
+                            Text("Couldn’t refresh YouTube history: \(error.localizedDescription)")
+                                .foregroundStyle(.secondary).padding()
+                        }
                         // KVO reader — always present; writes to ScrollOffsetStore
                         // without triggering SwiftUI re-renders on every scroll tick.
                         #if os(iOS) || os(tvOS)

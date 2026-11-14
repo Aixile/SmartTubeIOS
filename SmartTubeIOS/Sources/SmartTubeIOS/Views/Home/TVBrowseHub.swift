@@ -15,6 +15,12 @@ struct TVBrowseHub: View {
     @State private var channelDestination: ChannelDestination?
     @State private var showsRegion = false
     @State private var hasLoaded = false
+    @State private var settingsCategoryFocusRequest = 0
+    @State private var subscriptionsChannelFocusRequest = 0
+    @State private var subscriptionsRefreshRequest = 0
+    @State private var sidebarIsFocused = true
+    @State private var sidebarFocusRequest = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var contentFocusScope
     @Environment(\.resetFocus) private var resetFocus
 
@@ -33,10 +39,19 @@ struct TVBrowseHub: View {
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
             TVBrowseSidebar(
-                selection: destination, onSelect: selectDestination,
-                onExit: { resetFocus(in: contentFocusScope) }
+                selection: destination, expanded: sidebarIsFocused, focusRequest: sidebarFocusRequest,
+                onSelect: selectDestination,
+                onExit: {
+                    resetFocus(in: contentFocusScope)
+                    if section == .settings { settingsCategoryFocusRequest += 1 }
+                    if section == .subscriptions { subscriptionsChannelFocusRequest += 1 }
+                },
+                onFocusChange: { sidebarIsFocused = $0 }
             )
-            .frame(width: TVBrowseLayout.sidebarWidth, alignment: .leading)
+            .frame(
+                width: sidebarIsFocused ? TVBrowseLayout.sidebarWidth : TVBrowseLayout.compactSidebarWidth,
+                alignment: .leading
+            )
             .zIndex(2)
             VStack(alignment: .leading, spacing: 20) {
                 if section != nil { header }
@@ -45,16 +60,18 @@ struct TVBrowseHub: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .focusScope(contentFocusScope)
             .focusSection()
+            .modifier(
+                TVBackToSidebarModifier(
+                    enabled: section == .home,
+                    onBack: { sidebarFocusRequest += 1 })
+            )
         }
         .padding(.top, 24)
         .padding(.leading, 24)
         .padding(.bottom, 24)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: sidebarIsFocused)
         .background {
-            LinearGradient(
-                colors: [Color(red: 0.045, green: 0.04, blue: 0.075), .black],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            TVGlassBackdrop()
         }
         .preferredColorScheme(.dark)
         .ignoresSafeArea()
@@ -83,6 +100,9 @@ struct TVBrowseHub: View {
             }
         }
         .navigationDestination(item: $selectedVideo) { PlayerView(video: $0, api: api) }
+        .onChange(of: WatchHistorySync.shared.pendingCount) { old, new in
+            if old > 0, new == 0, section == .history { reload() }
+        }
         .navigationDestination(item: $selectedPlaylist) {
             PlaylistView(playlistId: $0.id, playlistTitle: $0.title, api: api)
         }
@@ -107,12 +127,29 @@ struct TVBrowseHub: View {
                     .foregroundStyle(.white.opacity(0.45))
                 Text(title).font(.system(size: 42, weight: .bold))
                 if section == .home {
-                    Text(auth.isSignedIn ? "Recommended for you" : "Sign in for personalized recommendations")
-                        .font(.system(size: 22)).foregroundStyle(.secondary)
+                    Text(
+                        auth.isSignedIn
+                            ? "Recommended for you · \(groups.flatMap(\.videos).count) videos"
+                            : "Sign in for personalized recommendations"
+                    )
+                    .font(.system(size: 22)).foregroundStyle(.secondary)
+                } else if section == .history {
+                    Text(
+                        WatchHistorySync.shared.pendingCount > 0
+                            ? "\(WatchHistorySync.shared.pendingCount) new watches waiting to sync"
+                            : "YouTube account and this device"
+                    )
+                    .font(.system(size: 22)).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 20)
             if section == .home { TVHomeTools(topics: topics, filter: $settings.settings.homeVideoFilter) }
+            if section == .history, WatchHistorySync.shared.pendingCount > 0 {
+                TVToolbarButton(action: { WatchHistorySync.shared.retry() }) {
+                    Text(WatchHistorySync.shared.isSyncing ? "Syncing…" : "Sync now")
+                }
+                .accessibilityIdentifier(AccessibilityID.History.sync)
+            }
             if section != .settings {
                 TVToolbarButton(action: { showsRegion = true }) {
                     Label(FeedCountry.name(for: settings.settings.feedCountryCode), systemImage: AppSymbol.globe)
@@ -128,6 +165,7 @@ struct TVBrowseHub: View {
                 .accessibilityIdentifier(AccessibilityID.TVBrowse.refresh)
             }
         }
+        .appGlassGrouping(spacing: 16)
         .padding(.leading, 24)
         .padding(.trailing, TVBrowseLayout.horizontalInset)
         .padding(.bottom, 12)
@@ -141,6 +179,13 @@ struct TVBrowseHub: View {
             LibraryView()
         } else if section == .settings {
             SettingsView()
+                .environment(\.tvSettingsCategoryFocusRequest, settingsCategoryFocusRequest)
+        } else if section == .subscriptions {
+            TVSubscriptionsView(
+                api: api, focusRequest: subscriptionsChannelFocusRequest,
+                refreshRequest: subscriptionsRefreshRequest,
+                onSelectVideo: open,
+                onOpenChannel: { channelDestination = ChannelDestination(channelId: $0.id) })
         } else if section == .home, topics.selectedTopic != nil {
             TopicRecommendationsView(model: topics, settings: store.settings) { video, _ in open(video) }
         } else {
@@ -152,6 +197,7 @@ struct TVBrowseHub: View {
         let id: String
         let title: String?
         let videos: [Video]
+        var hasMore = false
     }
 
     private var groups: [Shelf] {
@@ -162,7 +208,11 @@ struct TVBrowseHub: View {
         }
         return browse.videoGroups.compactMap { row in
             let videos = filter.apply(to: row.videos, settings: store.settings)
-            return videos.isEmpty ? nil : Shelf(id: row.id.uuidString, title: row.title, videos: videos)
+            return videos.isEmpty
+                ? nil
+                : Shelf(
+                    id: row.id.uuidString, title: row.title, videos: videos,
+                    hasMore: section == .home && row.shelfContinuationToken != nil)
         }
     }
 
@@ -179,9 +229,13 @@ struct TVBrowseHub: View {
                             .padding(.horizontal, 24)
                         TVYouTubeShelf(
                             videos: group.videos, focusScope: contentFocusScope,
-                            prefersInitialFocus: group.id == groups.first?.id, onSelect: open
+                            prefersInitialFocus: group.id == groups.first?.id, onSelect: open,
+                            onLoadMore: group.hasMore
+                                ? {
+                                    if let id = UUID(uuidString: group.id) { browse.loadMoreHomeShelf(id: id) }
+                                } : nil
                         ) { video in
-                            if video.id == group.videos.last?.id { browse.loadMoreIfNeeded(lastVideo: video) }
+                            browse.prefetchMoreIfNeeded(visibleVideo: video)
                         }
                     }
                     .focusSection()
@@ -199,16 +253,34 @@ struct TVBrowseHub: View {
                         description: Text("Try refreshing, adjusting filters, or choosing another feed country."))
                 }
                 if browse.isLoadingMore { ProgressView() }
-                if let last = browse.videoGroups.last, let token = last.nextPageToken,
+                if section == .home, !browse.videoGroups.isEmpty, browse.error == nil {
+                    TVToolbarButton(action: {
+                        Task { await browse.loadMoreHomeRecommendations(settings: store.settings) }
+                    }) {
+                        Label(
+                            browse.canLoadMoreHomeRecommendations(settings: store.settings)
+                                ? "More recommendations" : "Find more recommendations",
+                            systemImage: AppSymbol.chevronDown)
+                    }
+                    .onAppear {
+                        Task { await browse.loadMoreHomeRecommendations(settings: store.settings) }
+                    }
+                    .accessibilityIdentifier(AccessibilityID.TVBrowse.loadMore)
+                } else if section != .home, let last = browse.paginationGroup, let token = last.nextPageToken,
                     let video = last.videos.last, browse.error == nil
                 {
-                    Color.clear.frame(height: 1)
-                        .id(token)
-                        .onAppear { browse.loadMoreIfNeeded(lastVideo: video) }
-                        .accessibilityIdentifier(AccessibilityID.TVBrowse.loadMore)
+                    TVToolbarButton(action: { browse.loadMoreIfNeeded(lastVideo: video) }) {
+                        Label("More videos", systemImage: AppSymbol.chevronDown)
+                    }
+                    .id(token)
+                    .onAppear { browse.loadMoreIfNeeded(lastVideo: video) }
+                    .accessibilityIdentifier(AccessibilityID.TVBrowse.loadMore)
                 }
             }
             .padding(.vertical, 16)
+        }
+        .task(id: browse.isLoading) {
+            if !browse.isLoading, section == .home { await browse.preloadHomeRecommendations(settings: store.settings) }
         }
         .refreshable { reload() }
         .clipped()
@@ -216,6 +288,7 @@ struct TVBrowseHub: View {
     }
 
     private func reload() {
+        if section == .subscriptions { subscriptionsRefreshRequest += 1 }
         if section == .home, topics.selectedTopic != nil {
             topics.retry()
         } else {
@@ -229,11 +302,28 @@ struct TVBrowseHub: View {
 
 }
 
+/// Only Home content owns this handler; the sidebar remains outside its responder
+/// chain, so Back there retains the system behavior. Keep the hierarchy stable
+/// as focus moves between the content and sidebar.
+private struct TVBackToSidebarModifier: ViewModifier {
+    let enabled: Bool
+    let onBack: () -> Void
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled {
+            content.onExitCommand(perform: onBack)
+        } else {
+            content
+        }
+    }
+}
+
 private struct TVYouTubeShelf: View {
     let videos: [Video]
     let focusScope: Namespace.ID
     let prefersInitialFocus: Bool
     let onSelect: (Video) -> Void
+    var onLoadMore: (() -> Void)? = nil
     let onApproachEnd: (Video) -> Void
 
     var body: some View {
@@ -245,6 +335,13 @@ private struct TVYouTubeShelf: View {
                         .prefersDefaultFocus(prefersInitialFocus && video.id == videos.first?.id, in: focusScope)
                         .accessibilityIdentifier(AccessibilityID.Channel.videoCard(video.id))
                         .onAppear { onApproachEnd(video) }
+                }
+                if let onLoadMore {
+                    TVToolbarButton(action: onLoadMore) {
+                        Label("More videos", systemImage: AppSymbol.chevronRight)
+                    }
+                    .accessibilityIdentifier(AccessibilityID.TVBrowse.shelfMore(videos.first?.id ?? "empty"))
+                    .frame(height: TVBrowseLayout.shelfHeight - TVBrowseLayout.shelfVerticalInset * 2)
                 }
             }
             .padding(.horizontal, 24)

@@ -8,6 +8,7 @@ struct HomeFilteredFeed: View {
     let errorMessage: String?
     let loadMore: () -> Void
     let refresh: () async -> Void
+    var loadMoreTitle: String = "Load more videos"
     let onSelect: (Video, [Video]) -> Void
     @Environment(SettingsStore.self) private var store
     private let history = LocalWatchHistoryStore.shared
@@ -57,7 +58,7 @@ struct HomeFilteredFeed: View {
                 } else {
                     if let errorMessage { Text(errorMessage).foregroundStyle(.secondary) }
                     if hasMore {
-                        Button("Load more videos", action: loadMore)
+                        Button(loadMoreTitle, action: loadMore)
                             .buttonStyle(.bordered)
                             .accessibilityIdentifier(AccessibilityID.Home.filteredLoadMore)
                     } else if errorMessage != nil {

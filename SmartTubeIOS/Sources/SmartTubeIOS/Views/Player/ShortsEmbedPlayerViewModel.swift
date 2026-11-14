@@ -10,13 +10,13 @@ private let shortsLog = Logger(subsystem: "com.void.smarttube.app", category: "S
 
 /// State owner for the iOS Shorts TOS-embed player — replaces the AVPlayer-based
 /// `PlaybackViewModel` for the Shorts pipeline (see
-/// `docs/superpowers/specs/2026-06-11-tos-player-shorts-design.md`).
+/// `docs/design/tos-player-shorts.md`).
 ///
 /// Owns ONE persistent `WKWebView` for the lifetime of a `ShortsPlayerView` session.
 /// `loadShort(video:)` is called once per Short: the first call loads the HTML
 /// wrapper page via `webView.loadHTMLString`; every subsequent call swaps the
 /// already-loaded `<iframe id="yt">`'s `src` via `eval()` — the mechanism validated
-/// by Task 1's `ShortsEmbedSrcSwapSpikeViewModel.swapToNextVideo()`.
+/// by `ShortsEmbedSrcSwapSpikeViewModel.swapToNextVideo()`.
 ///
 /// Structurally mirrors `TOSPlayerViewModel` (same JS-bridge architecture, same
 /// frame-targeted `eval()` pattern via `embedFrameInfo`), but is a separate type per

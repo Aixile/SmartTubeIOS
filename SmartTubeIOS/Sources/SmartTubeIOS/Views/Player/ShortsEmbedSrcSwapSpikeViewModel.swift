@@ -6,14 +6,13 @@ import os
 
 private let spikeLog = Logger(subsystem: "com.void.smarttube.app", category: "ShortsSpike")
 
-/// Standalone spike (Task 1 of `docs/superpowers/plans/2026-06-12-tos-player-shorts-implementation-plan.md`)
-/// — validates that swapping a cross-origin YouTube embed iframe's `src` via `eval()`
+/// Standalone spike that validates swapping a cross-origin YouTube embed iframe's `src` via `eval()`
 /// repeatedly: (a) actually navigates the iframe, (b) re-triggers the injected
 /// `forMainFrameOnly: false` user scripts for the new frame, and (c) produces a fresh
 /// "ready"/"tick" message sequence — without leaking memory or accumulating stale JS
 /// state/timers from the previous video.
 ///
-/// See `docs/superpowers/specs/2026-06-11-tos-player-shorts-design.md`, "Critical
+/// See `docs/design/tos-player-shorts.md`, "Critical
 /// pre-work". This view model owns ONE persistent `WKWebView` and swaps the
 /// `<iframe id="yt">`'s `src` across `testVideoIds` on each `swapToNextVideo()` call
 /// (driven by `ShortsEmbedSrcSwapSpikeView`'s "Swap" button / the UI test).

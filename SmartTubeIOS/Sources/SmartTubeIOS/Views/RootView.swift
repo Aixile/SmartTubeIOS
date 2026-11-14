@@ -39,6 +39,7 @@ public struct RootView: View {
             #endif
         }
         .environment(\.isLandscapeLayout, isLandscapeLayout)
+        .modifier(WatchHistorySyncModifier())
         .onGeometryChange(for: Bool.self) {
             $0.size.width > $0.size.height
         } action: {

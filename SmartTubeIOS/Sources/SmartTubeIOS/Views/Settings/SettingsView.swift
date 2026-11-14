@@ -167,6 +167,8 @@ public struct SettingsView: View {
             Text("Original audio keeps the creator’s voice instead of automatically choosing a translated dub.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Toggle("Show captions by default", isOn: $store.settings.captionsEnabledByDefault)
+                .accessibilityIdentifier(AccessibilityID.Settings.captionsByDefault)
 
             #if os(tvOS)
             Picker("Seek Back", selection: $store.settings.seekBackSeconds) {

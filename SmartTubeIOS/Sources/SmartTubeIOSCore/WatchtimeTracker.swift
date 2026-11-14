@@ -41,6 +41,7 @@ public final class WatchtimeTracker {
     private let api: InnerTubeAPI
 
     private var videoId: String = ""
+    private var historyAccountID: String?
     private var cpn: String = ""
     private var trackingURLs: PlaybackTrackingURLs?
     /// Nil until the first checkpoint() — the lazy segment start.
@@ -85,9 +86,12 @@ public final class WatchtimeTracker {
         let oldSegStart = segmentStart
         let oldDidReportFinal = didReportFinal
         let api = self.api
+        WatchHistorySync.shared.record(
+            accountID: historyAccountID, videoID: oldVideoId, position: flushPosition, duration: flushDuration)
 
         // Reset to new session synchronously — no race with the returned closure.
         videoId = newVideoId
+        historyAccountID = WatchHistorySync.shared.accountID
         cpn = newCPN
         trackingURLs = nil
         segmentStart = nil
@@ -126,6 +130,7 @@ public final class WatchtimeTracker {
     /// Store authenticated tracking URLs once they resolve in `loadAsync`.
     /// Safe to call any time between `transition` and the first `checkpoint`.
     public func setTrackingURLs(_ urls: PlaybackTrackingURLs?) {
+        if historyAccountID == nil { historyAccountID = WatchHistorySync.shared.accountID }
         if trackingURLs?.watchtimeURL != urls?.watchtimeURL {
             // A late resolution or token refresh needs a new playback-start ping.
             recordOpenedAt = nil
@@ -188,6 +193,8 @@ public final class WatchtimeTracker {
 
         // Playback commonly starts before account tracking resolves. Keep the local
         // position, but do not claim a remote record (or its final event) yet.
+        WatchHistorySync.shared.record(
+            accountID: historyAccountID, videoID: videoId, position: position, duration: duration)
         guard hasTrackingSession else {
             await VideoStateStore.shared.save(videoId: videoId, position: position, duration: duration)
             return

@@ -192,7 +192,7 @@ public struct HomeView: View {
             subscriptionsChannelFilter = nil
             if selectedSection.type == .playlists {
                 queueVideosCount = await CurrentQueueStore.shared.videos.count
-            } else if selectedSection.type != .home {
+            } else if selectedSection.type != .home && !(auth.isSignedIn && selectedSection.type == .recommended) {
                 // Safety net: if sectionVM somehow fell out of sync with selectedSection
                 // (e.g., the chip action raced with an in-flight cancellation, or an
                 // @Observable tracking gap left the view empty), force a reload.
@@ -200,6 +200,17 @@ public struct HomeView: View {
                     sectionVM.select(section: selectedSection)
                 }
             }
+        }
+        .task(id: homeVM.isRefreshing) {
+            if auth.isSignedIn, !homeVM.isRefreshing {
+                await homeVM.preloadRecommendations(settings: store.settings)
+            }
+        }
+        .onChange(of: store.settings.homeVideoFilter) { _, _ in
+            Task { await homeVM.preloadRecommendations(settings: store.settings) }
+        }
+        .onChange(of: store.settings.hideShorts) { _, _ in
+            Task { await homeVM.preloadRecommendations(settings: store.settings) }
         }
     }
 
@@ -301,7 +312,7 @@ public struct HomeView: View {
     private func selectSection(_ section: BrowseSection) {
         let isNewSection = selectedSection != section
         if isNewSection { selectedSection = section }
-        guard section.type != .home else { return }
+        guard section.type != .home && !(auth.isSignedIn && section.type == .recommended) else { return }
         if isNewSection {
             sectionVM.select(section: section)
         } else if sectionVM.videoGroups.isEmpty && !sectionVM.isLoading {
@@ -321,6 +332,8 @@ public struct HomeView: View {
             TopicRecommendationsView(model: topicsVM, settings: store.settings) { video, videos in
                 selectVideo(video, from: videos)
             }
+        } else if selectedSection.type == .recommended, auth.isSignedIn {
+            filteredRecommendationFeed
         } else if selectedSection.type == .home {
             if auth.isSignedIn {
                 homeShelves
@@ -346,14 +359,17 @@ public struct HomeView: View {
                 onSelect: { selectVideo($0, from: $1) }
             )
             .id(topic.id)
-        } else if selectedSection.type == .home {
+        } else if selectedSection.type == .home || (selectedSection.type == .recommended && auth.isSignedIn) {
             if auth.isSignedIn {
                 HomeFilteredFeed(
-                    sourceVideos: homeVM.homeRegularVideos + homeVM.homeShortsVideos,
+                    sourceVideos: selectedSection.type == .home
+                        ? homeVM.homeRegularVideos + homeVM.homeShortsVideos
+                        : (homeVM.sections.first { $0.section.type == .home }?.videos ?? []) + homeVM.shortsVideos,
                     isLoading: homeVM.isLoadingAny || homeVM.sections.contains { $0.isLoadingMore }
                         || homeVM.isPagingShorts,
                     hasMore: filteredHomeHasMore, errorMessage: homePaginationError,
                     loadMore: { loadMoreFilteredHome() }, refresh: { homeVM.load() },
+                    loadMoreTitle: homeLoadMoreTitle,
                     onSelect: { selectVideo($0, from: $1) })
             } else {
                 homeSignedOutPrompt
@@ -374,11 +390,17 @@ public struct HomeView: View {
     }
 
     private var homePaginationError: String? {
-        homeVM.sections.contains { $0.hasFailed && $0.nextPageToken != nil }
+        homeVM.sections.contains { $0.hasFailed && ($0.nextPageToken != nil || $0.section.type == .home) }
             ? "Couldn’t load more videos. Please try again." : nil
     }
 
-    private var homeHasMoreMerged: Bool { homeVM.sections.contains { $0.nextPageToken != nil } }
+    private var homeHasMoreMerged: Bool {
+        homeVM.canFindMoreRecommendations || homeVM.sections.contains { $0.nextPageToken != nil }
+    }
+
+    private var homeLoadMoreTitle: String {
+        homeVM.sections.contains { $0.nextPageToken != nil } ? "Load more videos" : "Find more recommendations"
+    }
 
     private var filteredHomeHasMore: Bool {
         homeHasMoreMerged || (store.settings.homeVideoFilter.kind != .videos && homeVM.canLoadMoreShorts)
@@ -388,7 +410,7 @@ public struct HomeView: View {
         if store.settings.homeVideoFilter.kind == .shorts && homeVM.canLoadMoreShorts {
             homeVM.loadNextShortsPage()
         } else if homeHasMoreMerged {
-            homeVM.loadMoreMerged()
+            homeVM.loadMoreMerged(settings: store.settings)
         } else {
             homeVM.loadNextShortsPage()
         }
@@ -447,20 +469,9 @@ public struct HomeView: View {
                         }
                         homeVideoGrid(
                             videos: regularVideos, shorts: shortsVideos,
-                            loadMore: { homeVM.loadMoreMerged(automatically: true) }
+                            loadMore: { homeVM.loadMoreMerged(automatically: true, settings: store.settings) }
                         )
-                        let isLoadingMore = homeVM.sections.contains { $0.isLoadingMore }
-                        if isLoadingMore {
-                            ProgressView().frame(maxWidth: .infinity).padding()
-                        } else if homeHasMoreMerged {
-                            if let error = homePaginationError {
-                                Text(error).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Button("Load more videos") { homeVM.loadMoreMerged() }
-                                .buttonStyle(.bordered)
-                                .accessibilityIdentifier(AccessibilityID.Home.loadMore)
-                                .padding()
-                        }
+                        homePaginationFooter
                     }
                 }
                 .refreshable { homeVM.load() }
@@ -473,6 +484,29 @@ public struct HomeView: View {
                 #if os(tvOS)
                 .focusSection()
                 #endif
+            }
+        }
+    }
+
+    private var homePaginationFooter: some View {
+        let isLoadingMore = homeVM.sections.contains { $0.isLoadingMore }
+        return VStack(spacing: 12) {
+            if isLoadingMore { ProgressView() }
+            if let error = homePaginationError {
+                Text(error).font(.caption).foregroundStyle(.secondary)
+            }
+            if homeHasMoreMerged {
+                Button(homeLoadMoreTitle) { homeVM.loadMoreMerged(settings: store.settings) }
+                    .buttonStyle(.bordered)
+                    .disabled(isLoadingMore)
+                    .accessibilityIdentifier(AccessibilityID.Home.loadMore)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding()
+        .onAppear {
+            if homePaginationError == nil {
+                homeVM.loadMoreMerged(automatically: true, settings: store.settings)
             }
         }
     }

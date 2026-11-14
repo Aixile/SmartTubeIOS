@@ -43,13 +43,12 @@ import XCTest
 // MARK: - ShortsEmbedPlayerUITests
 //
 // End-to-end regression test for the TOS-embed Shorts pipeline
-// (ShortsEmbedPlayerViewModel, Task 9 of
-// docs/superpowers/plans/2026-06-12-tos-player-shorts-implementation-plan.md).
+// (ShortsEmbedPlayerViewModel; see docs/design/tos-player-shorts.md).
 //
 // Swipes through 3 Shorts in the production UI and confirms that EACH Short's
 // iframe-src swap produces a fresh "ready"/"tick"/"stateChange" via the
 // com.void.smarttube.shortsplayer.* Darwin notifications — the same mechanism
-// validated in isolation by Task 1's ShortsEmbedSrcSwapSpikeUITests, now exercised
+// validated in isolation by ShortsEmbedSrcSwapSpikeUITests, now exercised
 // through real Shorts feed data and real swipe gestures.
 //
 // Launch: --uitesting --uitesting-signed-in --uitesting-reset-settings

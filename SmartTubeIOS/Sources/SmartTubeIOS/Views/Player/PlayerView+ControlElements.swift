@@ -83,6 +83,7 @@ struct PlayerControlsOverlay: View {
             #endif
         )
         #if os(tvOS)
+        .appGlassGrouping(spacing: 0)
         // Controls overlay is not a focus section — the outer view handles all input.
         .onTapGesture { vm.toggleControls() }
         #endif
@@ -173,7 +174,6 @@ struct PlayerControlsOverlay: View {
                     #if os(tvOS)
                     tvOverlayControl(
                         highlighted: highlightedControl == .prevVideo,
-                        scale: 1.55,
                         shadowRadius: 14,
                         identifier: AccessibilityID.Player.previousVideo,
                         enabled: vm.hasPrevious && !vm.isLoading,
@@ -182,7 +182,6 @@ struct PlayerControlsOverlay: View {
                     ) {
                         Image(systemName: AppSymbol.previousTrack)
                             .font(.system(size: 18 * controlScale))
-                            .foregroundStyle(vm.hasPrevious && !vm.isLoading ? .white : .white.opacity(0.3))
                     }
                     #elseif !os(iOS)
                     Button {
@@ -202,7 +201,6 @@ struct PlayerControlsOverlay: View {
                         #if os(tvOS)
                         tvOverlayControl(
                             highlighted: highlightedControl == .prevChapter,
-                            scale: 1.55,
                             shadowRadius: 14,
                             identifier: "player.prevChapterBtn",
                             enabled: vm.hasPreviousChapter && !vm.isLoading,
@@ -211,7 +209,6 @@ struct PlayerControlsOverlay: View {
                         ) {
                             Image(systemName: AppSymbol.previousChapter)
                                 .font(.system(size: 18 * controlScale))
-                                .foregroundStyle(vm.hasPreviousChapter && !vm.isLoading ? .white : .white.opacity(0.3))
                         }
                         #else
                         Button {
@@ -244,7 +241,6 @@ struct PlayerControlsOverlay: View {
                         #if os(tvOS)
                         tvOverlayControl(
                             highlighted: highlightedControl == .nextChapter,
-                            scale: 1.55,
                             shadowRadius: 14,
                             identifier: "player.nextChapterBtn",
                             enabled: vm.hasNextChapter && !vm.isLoading,
@@ -253,7 +249,6 @@ struct PlayerControlsOverlay: View {
                         ) {
                             Image(systemName: AppSymbol.nextChapter)
                                 .font(.system(size: 18 * controlScale))
-                                .foregroundStyle(vm.hasNextChapter && !vm.isLoading ? .white : .white.opacity(0.3))
                         }
                         #else
                         Button {
@@ -277,7 +272,6 @@ struct PlayerControlsOverlay: View {
                     #if os(tvOS)
                     tvOverlayControl(
                         highlighted: highlightedControl == .nextVideo,
-                        scale: 1.55,
                         shadowRadius: 14,
                         identifier: AccessibilityID.Player.nextVideo,
                         enabled: vm.hasNext,
@@ -286,7 +280,6 @@ struct PlayerControlsOverlay: View {
                     ) {
                         Image(systemName: AppSymbol.nextTrack)
                             .font(.system(size: 18 * controlScale))
-                            .foregroundStyle(vm.hasNext ? .white : .white.opacity(0.3))
                     }
                     #elseif !os(iOS)
                     Button {
@@ -314,6 +307,20 @@ struct PlayerControlsOverlay: View {
     }
 
     #if os(tvOS)
+    private func tvInformationShortcut(
+        _ control: PlayerView.TVPlayerControl, title: String, symbol: String, identifier: String
+    ) -> some View {
+        tvOverlayControl(
+            highlighted: highlightedControl == control, shadowRadius: 12, identifier: identifier
+        ) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 22, weight: .medium))
+                .lineLimit(1)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+        }
+        .accessibilityLabel(title)
+    }
+
     private var tvHeader: some View {
         let currentVideo = vm.videoDetails(fallback: video)
         return HStack(alignment: .top, spacing: 28) {
@@ -324,43 +331,62 @@ struct PlayerControlsOverlay: View {
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("player.titleLabel")
-                tvOverlayControl(
-                    highlighted: highlightedControl == .channel, scale: 1, shadowRadius: 12,
-                    identifier: AccessibilityID.Player.channel,
-                    enabled: currentVideo.channelId?.isEmpty == false
-                ) {
-                    HStack(spacing: 12) {
-                        Image(systemName: AppSymbol.personRectangle)
-                        Text(currentVideo.channelTitle)
-                            .font(.system(size: 25, weight: .medium))
-                            .lineLimit(1)
-                        Text("Go to channel", bundle: .module)
-                            .font(.system(size: 19, weight: .medium))
-                            .opacity(0.7)
-                        Image(systemName: AppSymbol.chevronRight).font(.system(size: 18, weight: .semibold))
+                HStack(spacing: 16) {
+                    tvOverlayControl(
+                        highlighted: highlightedControl == .channel, shadowRadius: 12,
+                        identifier: AccessibilityID.Player.channel,
+                        enabled: currentVideo.channelId?.isEmpty == false
+                    ) {
+                        HStack(spacing: 12) {
+                            Image(systemName: AppSymbol.personRectangle)
+                            Text(currentVideo.channelTitle)
+                                .font(.system(size: 25, weight: .medium))
+                                .lineLimit(1)
+                            Text("Go to channel", bundle: .module)
+                                .font(.system(size: 19, weight: .medium))
+                                .opacity(0.7)
+                            Image(systemName: AppSymbol.chevronRight).font(.system(size: 18, weight: .semibold))
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 12)
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .foregroundStyle(highlightedControl == .channel ? Color.black : Color.white)
-                    .background(
-                        highlightedControl == .channel ? Color.white : Color.white.opacity(0.12),
-                        in: RoundedRectangle(cornerRadius: 12))
+                    tvInformationShortcut(
+                        .description, title: "Description", symbol: AppSymbol.descriptionText,
+                        identifier: AccessibilityID.Player.descriptionShortcut)
+                    tvInformationShortcut(
+                        .comments, title: "Comments", symbol: AppSymbol.comments,
+                        identifier: AccessibilityID.Player.commentsShortcut)
                 }
                 PlayerPublicationInfo(video: currentVideo, foreground: .white.opacity(0.75))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             tvOverlayControl(
-                highlighted: highlightedControl == .back, scale: TVBrowseLayout.focusScale, shadowRadius: 12,
+                highlighted: highlightedControl == .back, shadowRadius: 12,
                 identifier: "player.backButton", width: 64, height: 64
             ) {
                 Image(systemName: AppSymbol.chevronLeft).font(.system(size: 30))
-                    .foregroundStyle(.white)
             }
             tvOverlayControl(
-                highlighted: highlightedControl == .more, scale: TVBrowseLayout.focusScale, shadowRadius: 12,
+                highlighted: highlightedControl == .captions, shadowRadius: 12,
+                identifier: AccessibilityID.Player.toggleCaptions,
+                enabled: !vm.availableCaptions.isEmpty,
+                width: 64, height: 64
+            ) {
+                Image(systemName: AppSymbol.captions)
+                    .font(.system(size: 30))
+                    .overlay(alignment: .bottom) {
+                        Capsule().frame(width: 26, height: 3)
+                            .offset(y: 8)
+                            .opacity(vm.selectedCaption == nil ? 0 : 1)
+                    }
+            }
+            .accessibilityLabel(vm.selectedCaption == nil ? "Show captions" : "Hide captions")
+            .accessibilityValue(
+                vm.availableCaptions.isEmpty ? "Unavailable" : (vm.selectedCaption == nil ? "Off" : "On"))
+            tvOverlayControl(
+                highlighted: highlightedControl == .more, shadowRadius: 12,
                 identifier: "player.moreButton", width: 64, height: 64
             ) {
                 Image(systemName: AppSymbol.ellipsis).font(.system(size: 30))
-                    .foregroundStyle(.white)
             }
         }
         .padding(.horizontal, TVBrowseLayout.horizontalInset)
@@ -377,7 +403,6 @@ struct PlayerControlsOverlay: View {
             #if os(tvOS)
             tvOverlayControl(
                 highlighted: highlightedControl == .back,
-                scale: 1.5,
                 shadowRadius: 12,
                 identifier: "player.backButton",
                 width: 64,
@@ -385,7 +410,6 @@ struct PlayerControlsOverlay: View {
             ) {
                 Image(systemName: AppSymbol.chevronLeft)
                     .font(.title2)
-                    .foregroundStyle(.white)
             }
             #else
             Button {
@@ -416,7 +440,6 @@ struct PlayerControlsOverlay: View {
                 let channelTitle = currentVideo.channelTitle
                 tvOverlayControl(
                     highlighted: highlightedControl == .channel,
-                    scale: 1.5,
                     shadowRadius: 12,
                     identifier: AccessibilityID.Player.channel,
                     enabled: channelId?.isEmpty == false
@@ -458,7 +481,6 @@ struct PlayerControlsOverlay: View {
             #if os(tvOS)
             tvOverlayControl(
                 highlighted: highlightedControl == .more,
-                scale: 1.5,
                 shadowRadius: 12,
                 identifier: "player.moreButton",
                 width: 64,
@@ -466,7 +488,6 @@ struct PlayerControlsOverlay: View {
             ) {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 18 * controlScale))
-                    .foregroundStyle(.white)
             }
             #else
             Button {
@@ -549,10 +570,9 @@ struct PlayerControlsOverlay: View {
 extension PlayerControlsOverlay {
 
     #if os(tvOS)
-    /// The outer player routes remote input; labels avoid tvOS 26's forced Liquid Glass button chrome.
+    /// The outer player routes remote input; glass is visual and adds no focus targets.
     func tvOverlayControl<Content: View>(
         highlighted: Bool,
-        scale: CGFloat,
         shadowOpacity: Double = 0.85,
         shadowRadius: CGFloat,
         identifier: String,
@@ -563,9 +583,21 @@ extension PlayerControlsOverlay {
     ) -> some View {
         content()
             .frame(width: width, height: height)
-            .scaleEffect(highlighted ? scale : 1)
-            .shadow(color: highlighted ? .white.opacity(shadowOpacity) : .clear, radius: shadowRadius)
-            .animation(.easeInOut(duration: 0.15), value: highlighted)
+            // Keep the native glass unchanged when focus moves. Animating its
+            // tint together with the label color can briefly flash the surface.
+            .foregroundStyle(highlighted ? Color.black : Color.white)
+            .background(.white.opacity(highlighted ? 1 : 0), in: RoundedRectangle(cornerRadius: 24))
+            // Apply glass to the labelled control, not a separate background
+            // sibling that GlassEffectContainer can composite over the label.
+            .appGlassSurface(cornerRadius: 24, tint: .black.opacity(0.2))
+            .overlay {
+                RoundedRectangle(cornerRadius: 24)
+                    .strokeBorder(.white.opacity(highlighted ? 1 : 0), lineWidth: 3)
+            }
+            // Keep the label at its native size for sharp text and symbols.
+            .animation(nil, value: highlighted)
+            .shadow(color: .black.opacity(shadowOpacity * 0.35), radius: shadowRadius)
+            .opacity(enabled ? 1 : 0.3)
             .disabled(!enabled)
             .accessibilityElement()
             .accessibilityAddTraits(.isButton)
@@ -580,7 +612,6 @@ extension PlayerControlsOverlay {
         #if os(tvOS)
         tvOverlayControl(
             highlighted: highlightedControl == .playPause,
-            scale: 1.6,
             shadowOpacity: 0.65,
             shadowRadius: 8,
             identifier: "player.playPauseButton",
@@ -604,9 +635,13 @@ extension PlayerControlsOverlay {
 
     var playPauseIcon: some View {
         Image(systemName: vm.videoEnded ? "arrow.counterclockwise" : (vm.isPlaying ? "pause.fill" : "play.fill"))
-            .renderingMode(.original)
+            #if !os(tvOS)
+        .renderingMode(.original)
+            #endif
             .font(.system(size: 42 * controlScale))
-            .foregroundStyle(.white)
+            #if !os(tvOS)
+        .foregroundStyle(.white)
+        #endif
     }
 
     // MARK: - Seek buttons
@@ -616,7 +651,6 @@ extension PlayerControlsOverlay {
         #if os(tvOS)
         tvOverlayControl(
             highlighted: tvHighlighted,
-            scale: 1.55,
             shadowOpacity: 0.6,
             shadowRadius: 7,
             identifier: seconds < 0 ? "player.seekBackButton" : "player.seekForwardButton",
@@ -640,9 +674,13 @@ extension PlayerControlsOverlay {
 
     func seekIcon(symbol: String) -> some View {
         Image(systemName: symbol)
-            .renderingMode(.original)
+            #if !os(tvOS)
+        .renderingMode(.original)
+            #endif
             .font(.system(size: 28 * controlScale))
-            .foregroundStyle(.white)
+            #if !os(tvOS)
+        .foregroundStyle(.white)
+        #endif
     }
 
     // MARK: - Progress bar

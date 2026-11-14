@@ -28,6 +28,7 @@ struct VisionOSStreamSource: StreamSource {
 }
 
 enum PlaybackTuning {
+    static let tvControlsHideTimeoutSeconds = 10
     static let preferredSourceTimeout: Duration = .seconds(12)
     static let diagnosticProgressInterval: Double = 5
 }

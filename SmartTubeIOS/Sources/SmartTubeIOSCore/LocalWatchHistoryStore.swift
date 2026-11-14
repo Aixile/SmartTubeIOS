@@ -7,7 +7,7 @@ import Observation
 // YouTube doesn't reliably credit playback to the account's real history even with the
 // account-bound tracking added in PR #152 (see task #293 for alternatives). So the app also
 // keeps its own on-device history: every video that starts playing (outside Incognito, with
-// Watch History enabled) is recorded here and shown at the top of the History tab.
+// Watch History enabled) is recorded here and shown alongside account History.
 // Nothing here talks to YouTube.
 
 public struct LocalWatchHistoryEntry: Codable, Equatable, Sendable {
@@ -62,7 +62,7 @@ public final class LocalWatchHistoryStore {
         persist()
     }
 
-    /// Videos in the History tab's shape: local entries first (newest first).
+    /// Local videos ordered by most recent watch.
     public var videos: [Video] { entries.map(\.video) }
 
     private func persist() {

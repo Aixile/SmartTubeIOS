@@ -819,8 +819,7 @@ public struct TOSPlayerView: View {
     // (focusScope/.onExitCommand) are dropped: TOSPlayerView is `!os(tvOS)`.
     private func commentsOverlay(vm: TOSPlayerViewModel) -> some View {
         CommentsOverlayView(
-            comments: vm.comments.comments,
-            isLoading: vm.comments.isLoading,
+            model: vm.comments,
             onDismiss: { showCommentsSheet = false },
             accessibilityId: "tosPlayer.commentsOverlay"
         )

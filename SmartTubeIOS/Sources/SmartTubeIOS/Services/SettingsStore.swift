@@ -32,6 +32,7 @@ public final class SettingsStore {
 
     private static let key = "smarttube_app_settings"
     private static let backgroundAudioMigrationKey = "smarttube_background_audio_default_v1"
+    private static let tvControlsTimeoutMigrationKey = "smarttube_tv_controls_idle_timeout_v1"
 
     public init() {
         if let data = UserDefaults.standard.data(forKey: Self.key),
@@ -49,6 +50,13 @@ public final class SettingsStore {
             self.settings.backgroundPlaybackEnabled = true
             save()
             UserDefaults.standard.set(true, forKey: Self.backgroundAudioMigrationKey)
+        }
+        #endif
+        #if os(tvOS)
+        if !UserDefaults.standard.bool(forKey: Self.tvControlsTimeoutMigrationKey) {
+            self.settings.controlsHideTimeout = PlaybackTuning.tvControlsHideTimeoutSeconds
+            save()
+            UserDefaults.standard.set(true, forKey: Self.tvControlsTimeoutMigrationKey)
         }
         #endif
         // Reset settings to defaults when launched for UI testing so each test

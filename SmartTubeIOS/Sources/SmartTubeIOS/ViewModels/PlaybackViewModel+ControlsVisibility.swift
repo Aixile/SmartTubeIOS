@@ -8,6 +8,14 @@ private let playerLog = DiagnosticLogger(category: "Player")
 
 extension PlaybackViewModel {
 
+    var controlsHideDelay: TimeInterval {
+        #if os(tvOS)
+        Double(settings.controlsHideTimeout)
+        #else
+        isLandscape ? Double(settings.controlsHideTimeout) * 1.5 : Double(settings.controlsHideTimeout)
+        #endif
+    }
+
     public func showControls() {
         playerLog.debug("[controls] showControls — isScrubbing=\(self.isScrubbing)")
         controlsVisible = true
@@ -42,10 +50,7 @@ extension PlaybackViewModel {
         #endif
         // Fix #125: in landscape (fullscreen), give the user 50% more time before controls
         // disappear. The default timeout (from AppSettings) is 4 s → 6 s in landscape.
-        let timeout =
-            isLandscape
-            ? Double(settings.controlsHideTimeout) * 1.5
-            : Double(settings.controlsHideTimeout)
+        let timeout = controlsHideDelay
         playerLog.debug(
             "[controls] scheduleControlsHide — resetting \(timeout)s timer (landscape=\(self.isLandscape)), isScrubbing=\(self.isScrubbing)"
         )

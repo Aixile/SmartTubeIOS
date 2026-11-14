@@ -54,6 +54,7 @@ struct TVFeedRowsTests {
         #expect(rows.map { $0.videos.map(\.id) } == [["live-1", "live-2"], ["story-1"]])
         #expect(rows.allSatisfy { $0.layout == .row })
         #expect(rows.first?.nextPageToken == nil)
+        #expect(rows.first?.shelfContinuationToken == "shelf-only")
         #expect(rows.last?.nextPageToken == "feed-next")
     }
 
@@ -114,6 +115,7 @@ struct TVFeedRowsTests {
             newsShelf("World news", ids: ["story"], token: "shelf-only"))
         #expect(rows.count == 1)
         #expect(rows.first?.nextPageToken == nil)
+        #expect(rows.first?.shelfContinuationToken == "shelf-only")
     }
 
     @Test("Flat browse results still work when a response has no shelves")

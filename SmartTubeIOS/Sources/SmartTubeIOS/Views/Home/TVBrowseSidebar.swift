@@ -5,8 +5,11 @@ import SwiftUI
 /// A stable full-height sidebar keeps the heading and shelves visible.
 struct TVBrowseSidebar: View {
     let selection: String
+    let expanded: Bool
+    let focusRequest: Int
     let onSelect: (String) -> Void
     let onExit: () -> Void
+    let onFocusChange: (Bool) -> Void
     @FocusState private var focusedDestination: String?
 
     private static let discover: [BrowseSection.SectionType] = [.news, .music, .gaming, .live, .sports]
@@ -20,7 +23,7 @@ struct TVBrowseSidebar: View {
                         .foregroundStyle(.white)
                         .frame(width: 48, height: 48)
                         .background(TVBrowseLayout.brandGradient, in: RoundedRectangle(cornerRadius: 15))
-                    Text("SmartTube").font(.system(size: 27, weight: .bold))
+                    if expanded { Text("SmartTube").font(.system(size: 27, weight: .bold)) }
                 }
                 .frame(height: 72, alignment: .leading)
                 .padding(.bottom, 12)
@@ -40,27 +43,30 @@ struct TVBrowseSidebar: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
         }
-        .frame(width: TVBrowseLayout.sidebarWidth)
-        .background {
-            LinearGradient(colors: [Color(white: 0.065), Color(white: 0.025)], startPoint: .top, endPoint: .bottom)
-                .overlay(alignment: .trailing) { Color.white.opacity(0.07).frame(width: 1) }
-                .ignoresSafeArea(edges: [.top, .bottom, .leading])
-        }
+        .frame(width: expanded ? TVBrowseLayout.sidebarWidth : TVBrowseLayout.compactSidebarWidth)
+        .appGlassSurface(cornerRadius: 28)
+        .padding(.vertical, 4)
         .focusSection()
         .onMoveCommand { direction in
             if direction == .right { onExit() }
         }
         .defaultFocus($focusedDestination, selection)
+        .onChange(of: focusRequest) { _, _ in focusedDestination = selection }
+        .onChange(of: focusedDestination) { _, destination in onFocusChange(destination != nil) }
         .accessibilityIdentifier(AccessibilityID.TVBrowse.sidebar)
     }
 
-    private func sectionLabel(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 13, weight: .bold)).tracking(2)
-            .foregroundStyle(.white.opacity(0.4))
-            .frame(height: 24, alignment: .bottomLeading)
-            .padding(.leading, 10)
-            .padding(.bottom, 6)
+    @ViewBuilder private func sectionLabel(_ title: String) -> some View {
+        if expanded {
+            Text(title)
+                .font(.system(size: 13, weight: .bold)).tracking(2)
+                .foregroundStyle(.white.opacity(0.4))
+                .frame(height: 24, alignment: .bottomLeading)
+                .padding(.leading, 10)
+                .padding(.bottom, 6)
+        } else {
+            Color.clear.frame(height: 30).accessibilityHidden(true)
+        }
     }
 
     private func item(_ section: BrowseSection.SectionType, symbol: String) -> some View {
@@ -75,7 +81,7 @@ struct TVBrowseSidebar: View {
         } label: {
             HStack(spacing: 18) {
                 Image(systemName: symbol).frame(width: 28)
-                Text(title).lineLimit(1)
+                if expanded { Text(title).lineLimit(1) }
             }
             .font(.system(size: 22, weight: focused || selected ? .semibold : .medium))
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
@@ -122,13 +128,7 @@ struct TVToolbarButton<Content: View>: View {
                 .padding(.horizontal, 20)
                 .frame(height: 60)
                 .foregroundStyle(focused ? Color.black : Color.white.opacity(0.9))
-                .background {
-                    RoundedRectangle(cornerRadius: 18)
-                        .fill(focused ? Color.white : Color.white.opacity(0.07))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(focused ? 1 : 0.1))
-                        }
-                }
+                .appGlassSurface(cornerRadius: 20, prominent: focused, interactive: true)
                 .scaleEffect(focused ? 1.04 : 1)
         }
         .buttonStyle(TVHomeNavigationButtonStyle())

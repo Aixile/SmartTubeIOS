@@ -343,8 +343,7 @@ extension PlayerView {
         tvCommentsOverlay
         #else
         CommentsOverlayView(
-            comments: vm.comments.comments,
-            isLoading: vm.comments.isLoading,
+            model: vm.comments,
             onDismiss: { showCommentsSheet = false }
         )
         #endif

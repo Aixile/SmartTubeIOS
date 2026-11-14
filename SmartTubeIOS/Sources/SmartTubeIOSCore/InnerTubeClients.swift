@@ -134,6 +134,14 @@ package enum InnerTubeClients {
             "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943-gold (unlike Gecko), Unknown_TV_Unknown_0/Unknown (Unknown, Unknown)"
     }
 
+    /// History-only authenticated player client, matching the five-digit WEB STS.
+    /// Browse keeps the regular TV client because 5.x does not support its feeds.
+    package enum TVHistory {
+        package static let version = "5.20260901"
+        package static let userAgent =
+            "Mozilla/5.0 (DirectFB; Linux x86_64) Cobalt/4.13031-qa (unlike Gecko) Starboard/1"
+    }
+
     /// Maximum number of videos fetched per shelf/related-videos request.
     package static let maxVideoResults = 20
 }

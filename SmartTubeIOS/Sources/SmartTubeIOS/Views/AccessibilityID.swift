@@ -1,4 +1,11 @@
 enum AccessibilityID {
+    enum Comments {
+        static let top = "comments.sort.top"
+        static let newest = "comments.sort.newest"
+        static let parent = "comments.parent"
+        static let loadMore = "comments.loadMore"
+        static let retry = "comments.retry"
+    }
     enum TVPlayerOptions {
         static let returnToVideo = "player.channel.returnToVideo"
         static let automaticChoice = "auto"
@@ -29,7 +36,19 @@ enum AccessibilityID {
         static let shelves = "tvBrowse.shelves"
         static let refresh = "tvBrowse.refresh"
         static let loadMore = "tvBrowse.loadMore"
+        static func shelfMore(_ id: String) -> String { "tvBrowse.shelfMore.\(id)" }
         static func destination(_ id: String) -> String { "tvBrowse.destination.\(id)" }
+    }
+    enum History {
+        static let sync = "history.sync"
+    }
+    enum TVSubscriptions {
+        static let view = "subscriptions.tv"
+        static let channels = "subscriptions.tv.channels"
+        static let videos = "subscriptions.tv.videos"
+        static let search = "subscriptions.tv.search"
+        static let openChannel = "subscriptions.tv.openChannel"
+        static func channel(_ id: String) -> String { "subscriptions.tv.channel.\(id)" }
     }
     enum TVSettings {
         static let view = "settings.tv"
@@ -40,6 +59,7 @@ enum AccessibilityID {
     }
 
     enum Settings {
+        static let captionsByDefault = "settings.captionsByDefaultToggle"
         static let originalTitles = "settings.preferOriginalTitlesToggle"
     }
 
@@ -62,6 +82,11 @@ enum AccessibilityID {
     }
 
     enum Player {
+        static let captionCue = "player.captionCue"
+        static let toggleCaptions = "player.toggleCaptionsButton"
+        static let descriptionShortcut = "player.descriptionButton"
+        static let commentsShortcut = "player.commentsButton"
+        static func comment(_ id: String) -> String { "player.comment.\(id)" }
         static let skipSegment = "player.skipSegment"
         static let rotateOrientation = "player.rotateOrientationButton"
         static let currentTime = "player.currentTimeLabel"

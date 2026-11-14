@@ -11,7 +11,7 @@ public struct CaptionCueView: View {
 
     private var fontSize: CGFloat {
         #if os(tvOS)
-        36
+        48
         #else
         17
         #endif
@@ -19,7 +19,7 @@ public struct CaptionCueView: View {
 
     private var textHorizontalPadding: CGFloat {
         #if os(tvOS)
-        18
+        24
         #else
         10
         #endif
@@ -27,7 +27,7 @@ public struct CaptionCueView: View {
 
     private var textVerticalPadding: CGFloat {
         #if os(tvOS)
-        10
+        14
         #else
         5
         #endif
@@ -50,12 +50,24 @@ public struct CaptionCueView: View {
             .font(.system(size: fontSize, weight: .semibold))
             .foregroundStyle(.white)
             .multilineTextAlignment(.center)
+            #if os(tvOS)
+        .lineSpacing(6)
+            #endif
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, textHorizontalPadding)
             .padding(.vertical, textVerticalPadding)
-            .background(Color.black.opacity(0.78))
+            .background(Color.black.opacity(backgroundOpacity))
             .clipShape(RoundedRectangle(cornerRadius: 5))
             .shadow(color: .black.opacity(0.4), radius: 2, x: 0, y: 1)
             .padding(.horizontal, screenHorizontalPadding)
-            .accessibilityIdentifier("player.captionCue")
+            .accessibilityIdentifier(AccessibilityID.Player.captionCue)
+    }
+
+    private var backgroundOpacity: Double {
+        #if os(tvOS)
+        0.86
+        #else
+        0.78
+        #endif
     }
 }

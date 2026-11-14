@@ -1,17 +1,9 @@
 import SmartTubeIOSCore
 import SwiftUI
 
-// MARK: - Comments overlay
-//
-// Shared between PlayerView (standard player, including tvOS) and
-// TOSPlayerView — both rendered an identical dim-backdrop bottom sheet
-// listing `CommentRowView`s. tvOS-only focus handling stays behind
-// `#if os(tvOS)` since PlayerView renders this on tvOS too.
-
-/// Dim-backdrop bottom sheet listing video comments, or a loading/empty state.
+/// Shared touch interface for comments, server sorting, and nested replies.
 struct CommentsOverlayView: View {
-    let comments: [Comment]
-    let isLoading: Bool
+    let model: CommentsController
     let onDismiss: () -> Void
     #if os(tvOS)
     var focusNamespace: Namespace.ID
@@ -20,69 +12,86 @@ struct CommentsOverlayView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Color.black.opacity(0.5)
-                .ignoresSafeArea()
-                .onTapGesture { onDismiss() }
-
+            Color.black.opacity(0.5).ignoresSafeArea().onTapGesture { close() }
             VStack(spacing: 0) {
                 HStack {
-                    Button {
-                        onDismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 16, weight: .semibold))
-                            .padding(12)
+                    Button(action: close) {
+                        Image(systemName: model.depth == 0 ? AppSymbol.xmark : AppSymbol.chevronLeft)
+                            .font(.system(size: 16, weight: .semibold)).padding(12)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(model.depth == 0 ? "Close comments" : "Back to parent thread")
                     Spacer()
-                    Text("Comments")
-                        .fontWeight(.semibold)
+                    Text(model.depth == 0 ? "Comments" : "Replies").fontWeight(.semibold)
                     Spacer()
                     Color.clear.frame(width: 44, height: 44)
                 }
                 .padding(.horizontal, 4)
                 Divider()
-                if isLoading {
-                    ProgressView()
-                        .padding(40)
-                } else if comments.isEmpty {
-                    Text("No comments available.")
-                        .foregroundStyle(.secondary)
-                        .padding(40)
-                } else {
+                if model.depth == 0 {
+                    Picker("Sort comments", selection: Binding(get: { model.sort }, set: { model.selectSort($0) })) {
+                        ForEach(CommentSort.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented).padding()
+                }
+                ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 12) {
-                            ForEach(comments) { comment in
-                                CommentRowView(comment: comment)
+                        LazyVStack(alignment: .leading, spacing: 16) {
+                            if let parent = model.currentList.parent {
+                                CommentRowView(comment: parent).padding()
+                                    .background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                            }
+                            if model.isLoading {
+                                ProgressView().frame(maxWidth: .infinity).padding(40)
+                            } else if model.comments.isEmpty && model.currentList.error == nil {
+                                Text(model.depth == 0 ? "No comments available." : "No replies available.")
+                                    .foregroundStyle(.secondary).padding()
+                            }
+                            ForEach(model.comments) { comment in
+                                VStack(alignment: .leading, spacing: 10) {
+                                    CommentRowView(comment: comment)
+                                    if comment.hasReplies {
+                                        Button {
+                                            model.openReplies(to: comment)
+                                        } label: {
+                                            Label(
+                                                comment.replyCount.map { "View replies (\($0))" } ?? "View replies",
+                                                systemImage: AppSymbol.comments)
+                                        }
+                                        .buttonStyle(.plain).foregroundStyle(Color.accentColor)
+                                        .accessibilityIdentifier(AccessibilityID.Player.comment(comment.id))
+                                    }
+                                }
+                                .id(comment.id)
+                            }
+                            if let error = model.currentList.error {
+                                Text(error).foregroundStyle(.secondary)
+                                Button("Try again") { model.retry() }
+                            } else if model.currentList.continuation != nil {
+                                Button(model.currentList.isLoadingMore ? "Loading…" : "Load more") { model.loadMore() }
+                                    .disabled(model.currentList.isLoadingMore)
                             }
                         }
-                        .padding()
+                        .frame(maxWidth: .infinity, alignment: .leading).padding()
                     }
-                    .frame(maxHeight: 400)
+                    .frame(maxHeight: 440)
+                    .onChange(of: model.depth) { old, new in
+                        if new < old, let id = model.lastClosedThreadID { proxy.scrollTo(id, anchor: .top) }
+                    }
                 }
             }
             .background(.regularMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 16))
             #if os(tvOS)
-            .focusScope(focusNamespace)
-            .onExitCommand { onDismiss() }
+            .focusScope(focusNamespace).onExitCommand(perform: close)
             #endif
-            .padding(.horizontal, 8)
-            .safeAreaPadding(.horizontal)
-            .padding(.bottom, 8)
+            .padding(.horizontal, 8).safeAreaPadding(.horizontal).padding(.bottom, 8)
         }
         .ignoresSafeArea()
-        .accessibilityIdentifier(accessibilityId)
+        .accessibilityIdentifier(accessibilityId ?? AccessibilityID.TVPlayerOptions.comments)
     }
-}
 
-private extension View {
-    @ViewBuilder
-    func accessibilityIdentifier(_ id: String?) -> some View {
-        if let id {
-            self.accessibilityIdentifier(id)
-        } else {
-            self
-        }
+    private func close() {
+        if !model.closeReplies() { onDismiss() }
     }
 }

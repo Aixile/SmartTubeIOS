@@ -116,11 +116,26 @@ struct AuthenticatedTrackingURLsTests {
 
     @Test("History can use an authenticated TV response without playable streams")
     func historyDoesNotRequirePlayableStreams() async {
-        StubURLProtocol.responses = ["youtubei.googleapis.com/": (200, historyResponse())]
+        StubURLProtocol.responses = [
+            "youtubei.googleapis.com/": (200, historyResponse()),
+            "www.youtube.com/": (200, Data(#"<html>"STS":12345</html>"#.utf8)),
+        ]
         StubURLProtocol.capturedHeaders = [:]
+        StubURLProtocol.capturedBodies = [:]
         let urls = await makeAPI().fetchHistoryTrackingURLs(videoId: "testvid123")
         #expect(InnerTubeAPI.trackingSession(from: urls) != nil)
         #expect(StubURLProtocol.capturedHeaders["youtubei.googleapis.com/"]?["Authorization"] == "Bearer fake-token")
+        #expect(
+            StubURLProtocol.capturedHeaders["youtubei.googleapis.com/"]?.first {
+                $0.key.lowercased() == "x-youtube-client-version"
+            }?.value
+                == InnerTubeClients.TVHistory.version)
+        let body = StubURLProtocol.capturedBodies["youtubei.googleapis.com/"].flatMap {
+            try? JSONSerialization.jsonObject(with: $0) as? [String: Any]
+        }
+        let playback = body?["playbackContext"] as? [String: Any]
+        let context = playback?["contentPlaybackContext"] as? [String: Any]
+        #expect(context?["signatureTimestamp"] as? Int == 12345)
     }
 
     @Test("History tries the web session when TV omits tracking")

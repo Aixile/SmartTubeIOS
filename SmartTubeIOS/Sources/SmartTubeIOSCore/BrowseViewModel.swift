@@ -24,6 +24,9 @@ public enum BrowseError: LocalizedError {
 @MainActor
 @Observable
 public final class BrowseViewModel {
+    private static let initialHomeVideoTarget = 1_000
+    private static let homeEmptyPageLimit = 3
+    private static let homePrefetchRowCount = 3
 
     // MARK: - State
 
@@ -46,6 +49,10 @@ public final class BrowseViewModel {
     /// Timestamp of the last successful content fetch for the current section.
     /// Used to detect stale feeds after the app returns from background.
     public private(set) var loadedAt: Date? = nil
+    /// History's account row pages independently of the local-only row below it.
+    public var paginationGroup: VideoGroup? {
+        currentSection.type == .history ? videoGroups.first : videoGroups.last
+    }
     /// A video to open immediately via deeplink / URL interception.
     /// Cleared by the UI after the player is presented.
     public var deepLinkedVideo: Video?
@@ -56,6 +63,33 @@ public final class BrowseViewModel {
     private let localHistory: LocalWatchHistoryStore
     private let watchLaterMembership: WatchLaterMembershipStore
     private var fetchTask: Task<Void, Never>?
+    private var isPreloadingHome = false
+    private var homePreloadTask: Task<Void, Never>?
+    private var homePreloadGeneration = UUID()
+    private var homeShelfEmptyPages: [UUID: Int] = [:]
+    private var homeShelfConsumedTokens: [UUID: Set<String>] = [:]
+    private var homeFeedConsumedTokens: Set<String> = []
+
+    public var hasMoreHomeRecommendations: Bool {
+        canLoadMoreHomeRecommendations(settings: nil)
+    }
+
+    public func canLoadMoreHomeRecommendations(settings: AppSettings?) -> Bool {
+        currentSection.type == .home
+            && videoGroups.contains {
+                $0.nextPageToken != nil
+                    || ($0.shelfContinuationToken != nil && homeShelfIsVisible($0, settings: settings))
+            }
+    }
+
+    private func homeShelfIsVisible(_ row: VideoGroup, settings: AppSettings?) -> Bool {
+        !(settings?.hideShorts == true && settings?.homeVideoFilter.kind != .shorts && row.videos.allSatisfy(\.isShort))
+    }
+
+    private func homeVideoCount(settings: AppSettings?) -> Int {
+        let videos = videoGroups.flatMap(\.videos)
+        return settings.map { $0.homeVideoFilter.apply(to: videos, settings: $0).count } ?? videos.count
+    }
     private var enrichTask: Task<Void, Never>?
     /// When `false`, the History section returns empty content rather than fetching from YouTube.
     private var historyEnabled: Bool = true
@@ -156,7 +190,40 @@ public final class BrowseViewModel {
 
     // MARK: - Loading
 
+    /// Reuse an initial response fetched alongside the iPhone's subscriptions and
+    /// Shorts, retaining both shelf and feed cursors for the shared pager.
+    func seedHomeRecommendations(_ rows: [VideoGroup]) {
+        currentSection = BrowseSection(type: .home)
+        applyInitialHomeRows(rows)
+        loadedAt = Date()
+    }
+
+    func cancel() {
+        fetchTask?.cancel()
+        homePreloadTask?.cancel()
+        enrichTask?.cancel()
+        hideObserverTasks.forEach { $0.cancel() }
+    }
+
+    private func applyInitialHomeRows(_ rows: [VideoGroup]) {
+        var seen = Set<String>()
+        var uniqueRows = rows.map { row -> VideoGroup in
+            var copy = row
+            copy.videos = row.videos.filter { seen.insert($0.id).inserted }
+            return copy
+        }.filter { !$0.videos.isEmpty }
+        if !uniqueRows.isEmpty {
+            uniqueRows[uniqueRows.count - 1].nextPageToken = rows.last?.nextPageToken
+        }
+        videoGroups = uniqueRows
+    }
+
     public func loadContent(for section: BrowseSection? = nil, refresh: Bool = false, source: String = "unknown") {
+        homePreloadTask?.cancel()
+        homePreloadTask = nil
+        homePreloadGeneration = UUID()
+        isPreloadingHome = false
+        error = nil
         let target = section ?? currentSection
         let chCount = subscribedChannels.count
         let vCount = videoGroups.flatMap(\.videos).count
@@ -170,6 +237,9 @@ public final class BrowseViewModel {
             recommendedShortsVideos = []
             loadedAt = nil
             consecutiveEmptyShortPages = 0
+            homeShelfEmptyPages = [:]
+            homeShelfConsumedTokens = [:]
+            homeFeedConsumedTokens = []
             enrichTask?.cancel()
             enrichTask = nil
         }
@@ -216,10 +286,12 @@ public final class BrowseViewModel {
         // the caller's last visible video may not be the raw last video (the raw last video
         // might be a Short that was filtered out). The user has reached the end of filtered
         // content as long as their last visible video appears anywhere in the last raw group.
-        guard let lastGroup = videoGroups.last,
-            lastGroup.videos.contains(where: { $0.id == lastVideo.id }),
+        guard let lastGroup = paginationGroup,
+            lastGroup.videos.contains(where: { $0.id == lastVideo.id })
+                || (currentSection.type == .history
+                    && videoGroups.last?.videos.contains(where: { $0.id == lastVideo.id }) == true),
             lastGroup.nextPageToken != nil,
-            !isLoadingMore
+            !isLoadingMore, !isPreloadingHome
         else {
             let hasToken = videoGroups.last?.nextPageToken != nil
             let lastVideoInGroup = videoGroups.last?.videos.contains(where: { $0.id == lastVideo.id }) == true
@@ -232,6 +304,179 @@ public final class BrowseViewModel {
             "loadMore triggered: section=\(currentSection.title) currentCount=\(videoGroups.first?.videos.count ?? 0)")
         isLoadingMore = true  // synchronous guard — prevents duplicate pagination tasks before the Task body runs
         fetchTask = Task { await fetchNextPage(for: currentSection) }
+    }
+
+    /// Follow the available TV feed pages while preserving YouTube's shelf order.
+    public func preloadHomeRecommendations(settings: AppSettings? = nil) async {
+        await runHomePreload(minimumCount: Self.initialHomeVideoTarget, settings: settings, allowFreshBatch: false)
+    }
+
+    /// Load another batch without resetting the videos already being browsed.
+    public func loadMoreHomeRecommendations(settings: AppSettings? = nil) async {
+        await runHomePreload(
+            minimumCount: homeVideoCount(settings: settings) + Self.initialHomeVideoTarget, settings: settings,
+            allowFreshBatch: true)
+    }
+
+    /// Own the task in the model so transient SwiftUI shelf updates cannot cancel
+    /// a request halfway through and strand the remaining page links.
+    private func runHomePreload(minimumCount: Int, settings: AppSettings?, allowFreshBatch: Bool) async {
+        if let task = homePreloadTask {
+            await task.value
+            return
+        }
+        guard currentSection.type == .home, !isLoading else { return }
+        let generation = homePreloadGeneration
+        let task = Task {
+            defer { if homePreloadGeneration == generation { homePreloadTask = nil } }
+            if isLoadingMore { await fetchTask?.value }
+            guard !Task.isCancelled, generation == homePreloadGeneration else { return }
+            if allowFreshBatch, !canLoadMoreHomeRecommendations(settings: settings) {
+                await appendFreshHomeRecommendations()
+            }
+            await fillHomeRecommendations(minimumCount: minimumCount, settings: settings)
+        }
+        homePreloadTask = task
+        await task.value
+    }
+
+    /// Append another personalized batch when the previous TV feed ends.
+    private func appendFreshHomeRecommendations() async {
+        let generation = homePreloadGeneration
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        do {
+            let rows = try await api.fetchHomeRows()
+            guard !Task.isCancelled, currentSection.type == .home, generation == homePreloadGeneration else { return }
+            homeFeedConsumedTokens = []
+            homeShelfConsumedTokens = [:]
+            homeShelfEmptyPages = [:]
+            for index in videoGroups.indices { videoGroups[index].nextPageToken = nil }
+            var seen = Set(videoGroups.flatMap(\.videos).map(\.id))
+            for row in rows {
+                var copy = row
+                copy.nextPageToken = nil
+                copy.videos = row.videos.filter { seen.insert($0.id).inserted }
+                if !copy.videos.isEmpty {
+                    videoGroups.append(copy)
+                } else if let token = row.shelfContinuationToken,
+                    let index = videoGroups.firstIndex(where: { $0.title == row.title })
+                {
+                    videoGroups[index].shelfContinuationToken = token
+                }
+            }
+            if !videoGroups.isEmpty { videoGroups[videoGroups.count - 1].nextPageToken = rows.last?.nextPageToken }
+        } catch {
+            if !Task.isCancelled { self.error = error }
+        }
+    }
+
+    private func fillHomeRecommendations(minimumCount: Int, settings: AppSettings?) async {
+        guard currentSection.type == .home, !isLoading, !isPreloadingHome else { return }
+        let section = currentSection
+        let generation = homePreloadGeneration
+        isPreloadingHome = true
+        defer { if homePreloadGeneration == generation { isPreloadingHome = false } }
+        // An appearing shelf can start pagination before the view's preload task runs.
+        if isLoadingMore { await fetchTask?.value }
+        var emptyPages = 0
+        var visitedShelves = Set<UUID>()
+        var feedTurn = false
+        while true {
+            guard !Task.isCancelled, homePreloadGeneration == generation, currentSection == section, !isLoadingMore,
+                homeVideoCount(settings: settings) < minimumCount,
+                error == nil
+            else { return }
+            let availableShelves = videoGroups.filter {
+                $0.shelfContinuationToken != nil && homeShelfIsVisible($0, settings: settings)
+            }
+            if availableShelves.allSatisfy({ visitedShelves.contains($0.id) }) { visitedShelves = [] }
+            let shelf = availableShelves.first { !visitedShelves.contains($0.id) }
+            if let shelf, !feedTurn || paginationGroup?.nextPageToken == nil || emptyPages >= Self.homeEmptyPageLimit {
+                await fetchHomeShelf(id: shelf.id, section: section)
+                visitedShelves.insert(shelf.id)
+                feedTurn = true
+                continue
+            }
+            guard emptyPages < Self.homeEmptyPageLimit, let token = paginationGroup?.nextPageToken else { return }
+            let previousCount = videoGroups.flatMap(\.videos).count
+            await fetchNextPage(for: section)
+            emptyPages = videoGroups.flatMap(\.videos).count == previousCount ? emptyPages + 1 : 0
+            if paginationGroup?.nextPageToken == token { emptyPages = Self.homeEmptyPageLimit }
+            feedTurn = false
+        }
+    }
+
+    public func loadMoreHomeShelf(id: UUID) {
+        guard currentSection.type == .home, !isLoading, !isLoadingMore, !isPreloadingHome,
+            videoGroups.contains(where: { $0.id == id && $0.shelfContinuationToken != nil })
+        else { return }
+        let section = currentSection
+        isLoadingMore = true
+        fetchTask = Task { await fetchHomeShelf(id: id, section: section) }
+    }
+
+    private func fetchHomeShelf(id: UUID, section: BrowseSection) async {
+        guard let row = videoGroups.first(where: { $0.id == id }), let token = row.shelfContinuationToken else {
+            return
+        }
+        if homeShelfConsumedTokens[id, default: []].contains(token) {
+            if let index = videoGroups.firstIndex(where: { $0.id == id }) {
+                videoGroups[index].shelfContinuationToken = nil
+            }
+            return
+        }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        do {
+            let pages = try await api.fetchHomeRows(continuationToken: token)
+            guard !Task.isCancelled, currentSection == section,
+                let index = videoGroups.firstIndex(where: { $0.id == id && $0.shelfContinuationToken == token })
+            else { return }
+            var seen = Set(videoGroups.flatMap(\.videos).map(\.id))
+            let videos = pages.flatMap(\.videos).filter { seen.insert($0.id).inserted }
+            videoGroups[index].videos += videos
+            homeShelfConsumedTokens[id, default: []].insert(token)
+            homeShelfEmptyPages[id] = videos.isEmpty ? homeShelfEmptyPages[id, default: 0] + 1 : 0
+            let next = pages.last?.nextPageToken
+            videoGroups[index].shelfContinuationToken = next.flatMap {
+                homeShelfConsumedTokens[id, default: []].contains($0)
+                    || homeShelfEmptyPages[id, default: 0] >= Self.homeEmptyPageLimit ? nil : $0
+            }
+        } catch {
+            if !Task.isCancelled {
+                browseLog.error("Home shelf failed: \(error.localizedDescription)")
+                self.error = error
+            }
+        }
+    }
+
+    /// Start the next batch before the viewer runs out of shelves to browse.
+    public func prefetchMoreIfNeeded(visibleVideo: Video) {
+        guard !isLoading else { return }
+        if currentSection.type == .home {
+            if let shelf = videoGroups.first(where: {
+                $0.shelfContinuationToken != nil
+                    && $0.videos.suffix(Self.homePrefetchRowCount).contains(where: { $0.id == visibleVideo.id })
+            }) {
+                loadMoreHomeShelf(id: shelf.id)
+                return
+            }
+            guard
+                videoGroups.suffix(Self.homePrefetchRowCount).contains(where: {
+                    $0.videos.contains(where: { $0.id == visibleVideo.id })
+                }), let last = videoGroups.last?.videos.last
+            else { return }
+            loadMoreIfNeeded(lastVideo: last)
+        } else if currentSection.type == .history,
+            let account = videoGroups.first,
+            account.videos.suffix(Self.homePrefetchRowCount).contains(where: { $0.id == visibleVideo.id }),
+            let last = account.videos.last
+        {
+            loadMoreIfNeeded(lastVideo: last)
+        } else {
+            loadMoreIfNeeded(lastVideo: visibleVideo)
+        }
     }
 
     /// Refreshes the current section's feed if the last successful fetch was more than
@@ -332,15 +577,7 @@ public final class BrowseViewModel {
                     videoGroups = [deduped]
                 } else {
                     isAuthRequired = false
-                    // Dedup within each row — YouTube can return the same video ID
-                    // in multiple shelves of the initial home response.
-                    var seen = Set<String>()
-                    let dedupedRows = rows.map { row -> VideoGroup in
-                        var copy = row
-                        copy.videos = row.videos.filter { seen.insert($0.id).inserted }
-                        return copy
-                    }.filter { !$0.videos.isEmpty }
-                    videoGroups = dedupedRows
+                    applyInitialHomeRows(rows)
                 }
             }
 
@@ -426,17 +663,25 @@ public final class BrowseViewModel {
                 }
                 return
             }
-            // #150: YouTube doesn't reliably credit watches to the account for device-code
-            // sign-in, so the app keeps its own on-device history and shows it first, followed by whatever the account
-            // history returns (best-effort — signed-out/failed fetches just yield local).
             let local = localHistory.videos
-            let remote: VideoGroup? = try? await api.fetchHistory()
-            if !Task.isCancelled {
-                let localIds = Set(local.map(\.id))
-                var group = remote ?? VideoGroup(title: "History", videos: [])
-                group.videos = local + group.videos.filter { !localIds.contains($0.id) }
-                isAuthRequired = group.videos.isEmpty
-                videoGroups = group.videos.isEmpty ? [] : [group]
+            do {
+                var remote = try await api.fetchHistory()
+                guard !Task.isCancelled else { return }
+                remote.title = "YouTube history"
+                remote.videos = deduplicated(remote.videos)
+                let accountIDs = Set(remote.videos.map(\.id))
+                WatchHistorySync.shared.confirm(videoIDs: accountIDs)
+                let localOnly = local.filter { !accountIDs.contains($0.id) }
+                videoGroups = remote.videos.isEmpty && remote.nextPageToken == nil ? [] : [remote]
+                if !localOnly.isEmpty {
+                    videoGroups.append(VideoGroup(title: "On this device", videos: localOnly))
+                }
+                isAuthRequired = false
+            } catch {
+                guard !Task.isCancelled else { return }
+                videoGroups = local.isEmpty ? [] : [VideoGroup(title: "On this device", videos: local)]
+                isAuthRequired = !hasAuthToken && local.isEmpty
+                if hasAuthToken { self.error = error }
             }
 
         case .playlists:
@@ -553,7 +798,8 @@ public final class BrowseViewModel {
     }
 
     private func fetchNextPage(for section: BrowseSection, autoChainDepth: Int = 0) async {
-        guard let token = videoGroups.last?.nextPageToken else {
+        let generation = homePreloadGeneration
+        guard let token = paginationGroup?.nextPageToken else {
             browseLog.notice("fetchNextPage: no token for section=\(section.title) — skipping")
             return
         }
@@ -563,10 +809,14 @@ public final class BrowseViewModel {
         do {
             switch section.type {
             case .home:
+                guard !homeFeedConsumedTokens.contains(token) else {
+                    if !videoGroups.isEmpty { videoGroups[videoGroups.count - 1].nextPageToken = nil }
+                    return
+                }
                 let newRows = try await retryWithBackoff(label: "BrowseVM[\(section.title)]") {
                     try await api.fetchHomeRows(continuationToken: token)
                 }
-                if Task.isCancelled {
+                if Task.isCancelled || currentSection != section || homePreloadGeneration != generation {
                     browseLog.notice("fetchNextPage cancelled: section=\(section.title)")
                 } else {
                     // Deduplicate new rows against all videos already in the feed.
@@ -586,7 +836,8 @@ public final class BrowseViewModel {
                     // Consume the old token even when this page contains only duplicates.
                     // A filtered-out final shelf may still carry the next feed token.
                     let nextToken = newRows.last?.nextPageToken
-                    let advancingToken = nextToken == token ? nil : nextToken
+                    homeFeedConsumedTokens.insert(token)
+                    let advancingToken = nextToken.flatMap { homeFeedConsumedTokens.contains($0) ? nil : $0 }
                     if !videoGroups.isEmpty { videoGroups[videoGroups.count - 1].nextPageToken = nil }
                     if !filteredRows.isEmpty {
                         filteredRows[filteredRows.count - 1].nextPageToken = advancingToken
@@ -649,7 +900,15 @@ public final class BrowseViewModel {
                     browseLog.notice(
                         "fetchNextPage success: section=\(section.title) newVideos=\(group.videos.count) nextToken=\(group.nextPageToken != nil)"
                     )
-                    mergeIntoFirstGroup(group)
+                    var advancing = group
+                    if advancing.nextPageToken == token { advancing.nextPageToken = nil }
+                    mergeIntoFirstGroup(advancing)
+                    let accountIDs = Set(videoGroups.first?.videos.map(\.id) ?? [])
+                    WatchHistorySync.shared.confirm(videoIDs: accountIDs)
+                    for index in videoGroups.indices.dropFirst() {
+                        videoGroups[index].videos.removeAll { accountIDs.contains($0.id) }
+                    }
+                    videoGroups.removeAll { $0.videos.isEmpty && $0.nextPageToken == nil }
                     // Auto-chain: when every video on this page is a Short, the view's
                     // .onAppear sentinel won't re-fire (the visible filtered list doesn't
                     // grow). Immediately fetch the next page so history keeps loading.

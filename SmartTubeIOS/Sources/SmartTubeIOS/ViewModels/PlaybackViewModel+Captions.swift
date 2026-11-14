@@ -5,11 +5,12 @@ import SmartTubeIOSCore
 
 extension PlaybackViewModel {
 
-    public func selectCaption(_ track: CaptionTrack?) {
+    public func selectCaption(_ track: CaptionTrack?, rememberLanguage: Bool = true) {
         captionsManager.selectCaption(track, currentTime: currentTime)
-        // Persist the user's choice so it can be re-applied to the next video.
-        // nil means "captions off" and clears the preference.
-        settings.preferredCaptionLanguage = track?.languageCode
+        settings.captionsEnabledByDefault = track != nil
+        // Keep the last language when switching Off, so enabling the default
+        // again restores that language rather than discarding the preference.
+        if rememberLanguage, let track { settings.preferredCaptionLanguage = track.languageCode }
     }
 
     func updateCaptionCue(for time: TimeInterval) {
@@ -18,18 +19,12 @@ extension PlaybackViewModel {
 
     /// Applies the saved caption language preference to the available tracks.
     /// Call this after `availableCaptions` is populated on video load.
-    /// Does nothing when `preferredCaptionLanguage` is nil (captions stay off).
     func autoApplyCaptionPreference(tracks: [CaptionTrack]) {
-        guard let code = settings.preferredCaptionLanguage, !code.isEmpty, !tracks.isEmpty else {
-            return
-        }
-        // Exact match first, then BCP-47 prefix match (e.g. "en" matches "en-US").
-        let base = code.components(separatedBy: "-").first ?? code
-        if let match = tracks.first(where: { $0.languageCode == code })
-            ?? tracks.first(where: { $0.languageCode.hasPrefix(base) })
-        {
-            captionsManager.selectCaption(match, currentTime: currentTime)
-        }
-        // No match: leave captions off rather than forcing a wrong language.
+        guard
+            let track = CaptionPreference.select(
+                from: tracks, enabled: settings.captionsEnabledByDefault,
+                preferredLanguage: settings.preferredCaptionLanguage)
+        else { return }
+        captionsManager.selectCaption(track, currentTime: currentTime)
     }
 }

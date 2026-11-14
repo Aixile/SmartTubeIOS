@@ -92,6 +92,8 @@ public struct PlayerView: View {
     /// setting when the remote's Back button leaves a picker.
     @FocusState var moreMenuFocusedRow: MoreMenuRow?
     @State var tvOptionsReturnRow: MoreMenuRow = .speed
+    /// Return directly to the shortcut when information was opened from the player.
+    @State var tvInformationReturnControl: TVPlayerControl?
     @FocusState var skipToastButtonFocused: Bool
     #endif
 

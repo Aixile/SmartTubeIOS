@@ -132,6 +132,7 @@ extension PlayerView {
     }
 
     private func tvOpenPicker(_ row: MoreMenuRow) {
+        tvInformationReturnControl = nil
         tvOptionsReturnRow = row
         showMoreMenu = false
         switch row {
@@ -155,6 +156,16 @@ extension PlayerView {
         showDescriptionSheet = false
         showCommentsSheet = false
         showMoreMenu = true
+    }
+
+    func tvCloseInformationPanel() {
+        if showCommentsSheet && vm.comments.closeReplies() { return }
+        if tvInformationReturnControl != nil {
+            showDescriptionSheet = false
+            showCommentsSheet = false
+        } else {
+            tvReturnToOptions()
+        }
     }
 
     var tvQualityPickerOverlay: some View {
@@ -232,7 +243,7 @@ extension PlayerView {
         return TVPlayerChoicePanel(
             title: "Captions", identifier: AccessibilityID.TVPlayerOptions.captions, choices: choices
         ) { id in
-            vm.selectCaption(vm.availableCaptions.first { $0.id == id })
+            selectCaptionAndSave(vm.availableCaptions.first { $0.id == id })
             showCaptionPicker = false
         } onBack: {
             tvReturnToOptions()
@@ -268,7 +279,9 @@ extension PlayerView {
     var tvDescriptionOverlay: some View {
         let currentVideo = vm.videoDetails(fallback: video)
         return TVPlayerOptionsPanel(
-            title: "Description", identifier: AccessibilityID.TVPlayerOptions.description, onBack: tvReturnToOptions
+            title: "Description", isRoot: tvInformationReturnControl != nil, prefersBackFocus: true,
+            identifier: AccessibilityID.TVPlayerOptions.description,
+            onBack: tvCloseInformationPanel
         ) {
             VideoTitleText(video: currentVideo).font(.system(size: 28, weight: .semibold))
             Text(currentVideo.channelTitle).font(.system(size: 23)).foregroundStyle(.secondary)
@@ -281,21 +294,10 @@ extension PlayerView {
     }
 
     var tvCommentsOverlay: some View {
-        TVPlayerOptionsPanel(
-            title: "Comments", identifier: AccessibilityID.TVPlayerOptions.comments, onBack: tvReturnToOptions
-        ) {
-            if vm.comments.isLoading {
-                ProgressView().frame(maxWidth: .infinity).padding(40)
-            } else if vm.comments.comments.isEmpty {
-                Text("No comments available.").font(.system(size: 24)).foregroundStyle(.secondary)
-            } else {
-                ForEach(vm.comments.comments) { comment in
-                    CommentRowView(comment: comment).padding(20)
-                        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18))
-                        .focusable()
-                }
-            }
-        }
+        TVCommentsPanel(
+            model: vm.comments,
+            returnsToPlayer: tvInformationReturnControl != nil, onBack: tvCloseInformationPanel
+        )
         .focusScope(commentsOverlayNamespace)
     }
 }

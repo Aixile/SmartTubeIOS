@@ -6,6 +6,7 @@ import SwiftUI
 struct TVSettingsView: View {
     @Environment(SettingsStore.self) private var store
     @Environment(AuthService.self) private var auth
+    @Environment(\.tvSettingsCategoryFocusRequest) private var categoryFocusRequest
     @State private var category: Category = .playback
     @State private var picker: ChoicePicker?
     @State private var showsSignIn = false
@@ -16,6 +17,7 @@ struct TVSettingsView: View {
     @State private var showsExcludedChannels = false
     @State private var returnRow: String?
     @FocusState private var focusedSetting: String?
+    @FocusState private var focusedCategory: String?
 
     private enum Category: String, CaseIterable {
         case account = "Account", playback = "Playback", feed = "Feed & history", browsing = "Browsing"
@@ -71,12 +73,16 @@ struct TVSettingsView: View {
                         detail
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8)
-                    .padding(.bottom, 32)
+                    .padding(24)
+                    .padding(.bottom, 8)
                 }
-                .clipped()
+                .appGlassSurface(cornerRadius: 28)
+                .clipShape(RoundedRectangle(cornerRadius: 28))
                 .id(category)
                 .focusSection()
+                .onMoveCommand { direction in
+                    if direction == .left { focusCategory() }
+                }
             }
             .padding(.leading, 24).padding(.trailing, TVBrowseLayout.horizontalInset)
             .padding(.top, 12)
@@ -93,6 +99,7 @@ struct TVSettingsView: View {
             if showsExcludedChannels { excludedChannelsPanel }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: categoryFocusRequest) { _, _ in focusCategory() }
         .sheet(isPresented: $showsSignIn, onDismiss: restoreSettingFocus) { SignInView() }
         .sheet(isPresented: $showsCountry, onDismiss: restoreSettingFocus) { FeedCountryPicker() }
         .sheet(isPresented: $showsGitHub, onDismiss: restoreSettingFocus) { GitHubQRView() }
@@ -123,15 +130,24 @@ struct TVSettingsView: View {
     private var categoryRail: some View {
         VStack(spacing: 10) {
             ForEach(Category.allCases, id: \.self) { item in
-                TVSettingsCategoryButton(title: item.rawValue, symbol: item.symbol, selected: category == item) {
+                TVSettingsCategoryButton(
+                    title: item.rawValue, symbol: item.symbol, selected: category == item,
+                    focusID: item.rawValue, focus: $focusedCategory
+                ) {
                     category = item
                 }
                 .accessibilityIdentifier(AccessibilityID.TVSettings.category(item.rawValue))
                 .accessibilityAddTraits(category == item ? [.isSelected] : [])
             }
         }
+        .appGlassGrouping(spacing: 10)
         .focusSection()
         .accessibilityIdentifier(AccessibilityID.TVSettings.categories)
+    }
+
+    private func focusCategory() {
+        focusedSetting = nil
+        focusedCategory = category.rawValue
     }
 
     @ViewBuilder private var detail: some View {
@@ -189,6 +205,10 @@ struct TVSettingsView: View {
                 selection: $store.settings.preferredQuality
             ) { $0.rawValue.capitalized }
             audioPreference
+            toggle(
+                "Show captions by default", id: "captionsByDefault",
+                subtitle: "Use your last chosen caption language when available.",
+                selection: $store.settings.captionsEnabledByDefault)
             choice(
                 "Seek back", id: "seekBack", values: AppSettings.availableSeekOptions,
                 selection: $store.settings.seekBackSeconds
@@ -410,6 +430,18 @@ struct TVSettingsView: View {
                     selection.wrappedValue = values[index]
                 })
         }
+    }
+}
+/// A sidebar entry always targets the category rail, regardless of the last
+/// setting remembered by the enclosing content focus scope.
+private struct TVSettingsCategoryFocusRequestKey: EnvironmentKey {
+    static let defaultValue = 0
+}
+
+extension EnvironmentValues {
+    var tvSettingsCategoryFocusRequest: Int {
+        get { self[TVSettingsCategoryFocusRequestKey.self] }
+        set { self[TVSettingsCategoryFocusRequestKey.self] = newValue }
     }
 }
 #endif

@@ -112,6 +112,7 @@ extension InnerTubeAPI {
                     {
                         group.layout = .row
                         // A shelf's continuation pages that shelf, not the Home feed.
+                        group.shelfContinuationToken = group.nextPageToken
                         group.nextPageToken = nil
                         rows.append(group)
                     }

@@ -153,4 +153,73 @@ struct HomeFeedPaginationTests {
         #expect(rows.flatMap(\.videos).map(\.id) == ["rec-1"])
         #expect(rows.last?.nextPageToken == "tv-next")
     }
+
+    @Test func iPhonePreloadsShelfAndFeedCursorsBeyondFortyPages() async {
+        let api = MockInnerTubeAPI()
+        api.homeRowsHandler = { token in
+            if token == nil {
+                return [VideoGroup(videos: [video("first")], shelfContinuationToken: "shelf-0")]
+            }
+            let cursor = try #require(token)
+            let page = try #require(Int(cursor.dropFirst("shelf-".count)))
+            return [VideoGroup(videos: [video("page-\(page)")], nextPageToken: page < 60 ? "shelf-\(page + 1)" : nil)]
+        }
+        api.subscriptionsResult = VideoGroup(videos: [video("subscription")])
+        let vm = model(api)
+        defer { vm.cancel() }
+        vm.load()
+        await vm.waitForCurrentRequests()
+        let prefix = vm.mergedVideos.map(\.id)
+        await vm.preloadRecommendations(settings: AppSettings())
+        #expect(vm.homeRegularVideos.count == 63)
+        #expect(Array(vm.mergedVideos.prefix(prefix.count)).map(\.id) == prefix)
+        #expect(api.calls.filter { $0.method == "fetchHomeRows" }.count == 62)
+        #expect(vm.sections.first { $0.section.type == .home }?.nextPageToken == nil)
+    }
+
+    @Test func iPhoneAppendsFreshRecommendationsAfterCursorsEnd() async {
+        let api = MockInnerTubeAPI()
+        var batches = 0
+        api.homeRowsHandler = { token in
+            if token == nil { batches += 1 }
+            return [VideoGroup(videos: [video("first"), video("batch-\(batches)")])]
+        }
+        let vm = model(api)
+        defer { vm.cancel() }
+        vm.load()
+        await vm.waitForCurrentRequests()
+        let prefix = vm.mergedVideos.map(\.id)
+        #expect(vm.canFindMoreRecommendations)
+        vm.loadMoreMerged()
+        vm.loadMoreMerged()
+        await vm.waitForCurrentRequests()
+        #expect(vm.homeRegularVideos.map(\.id) == prefix + ["batch-2"])
+        #expect(batches == 2)
+    }
+
+    @Test func iPhonePreloadCountsVisibleVideosAndSkipsHiddenShortsShelf() async {
+        let api = MockInnerTubeAPI()
+        api.homeRowsHandler = { token in
+            if token == nil {
+                return [
+                    VideoGroup(
+                        videos: (0..<1_000).map {
+                            Video(id: "short-\($0)", title: "Short", channelTitle: "Creator", isShort: true)
+                        }, shelfContinuationToken: "hidden"),
+                    VideoGroup(videos: [video("first")], nextPageToken: "normal"),
+                ]
+            }
+            #expect(token == "normal")
+            return [VideoGroup(videos: [video("second")])]
+        }
+        let vm = model(api)
+        defer { vm.cancel() }
+        vm.load()
+        await vm.waitForCurrentRequests()
+        var settings = AppSettings()
+        settings.hideShorts = true
+        await vm.preloadRecommendations(settings: settings)
+        #expect(vm.homeRegularVideos.map(\.id) == ["first", "second"])
+        #expect(!api.calls.contains { $0.method == "fetchHomeRows" && $0.args == ["hidden"] })
+    }
 }

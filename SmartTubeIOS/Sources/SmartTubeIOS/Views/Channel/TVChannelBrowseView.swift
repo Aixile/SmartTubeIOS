@@ -24,11 +24,7 @@ struct TVChannelBrowseView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [Color(red: 0.045, green: 0.04, blue: 0.075), .black],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            TVGlassBackdrop()
             VStack(alignment: .leading, spacing: 28) {
                 header
                 tools
@@ -105,6 +101,7 @@ struct TVChannelBrowseView: View {
             }
             .accessibilityIdentifier(AccessibilityID.Channel.filtersButton)
         }
+        .appGlassGrouping(spacing: 14)
         .focusSection()
         .accessibilityIdentifier(AccessibilityID.Channel.browseHeader)
     }

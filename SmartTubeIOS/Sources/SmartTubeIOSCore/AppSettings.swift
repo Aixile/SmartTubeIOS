@@ -142,9 +142,11 @@ public struct AppSettings: Codable {
     public var preferredAudioLanguage: String?
 
     /// BCP 47 language code of the user's last selected caption track (e.g. "en", "es").
-    /// `nil` means captions are off. Set implicitly when the user picks a caption track in the player.
-    /// Applied automatically to each new video on load.
+    /// Set when the user picks a caption track in the player; retained when captions are off.
+    /// Used by `captionsEnabledByDefault` on each new video.
     public var preferredCaptionLanguage: String?
+    /// Automatically select an available caption track for each video.
+    public var captionsEnabledByDefault: Bool
 
     /// Prefer the creator’s title over localized browsing metadata.
     public var preferOriginalTitles: Bool
@@ -314,6 +316,7 @@ public struct AppSettings: Codable {
         blockedChannels = [:]
         preferredAudioLanguage = AudioTrackPreference.original
         preferredCaptionLanguage = nil
+        captionsEnabledByDefault = false
         preferOriginalTitles = true
         deArrowEnabled = false
         poTokenServiceURL = nil
@@ -394,6 +397,7 @@ extension AppSettings {
         case blockedChannels
         case preferredAudioLanguage
         case preferredCaptionLanguage
+        case captionsEnabledByDefault
         case preferOriginalTitles
         case deArrowEnabled
         case poTokenServiceURL
@@ -471,6 +475,9 @@ extension AppSettings {
             ?? AudioTrackPreference.original
         preferredCaptionLanguage = c.safeDecode(
             String?.self, forKey: .preferredCaptionLanguage, default: d.preferredCaptionLanguage)
+        captionsEnabledByDefault = c.safeDecode(
+            Bool.self, forKey: .captionsEnabledByDefault,
+            default: preferredCaptionLanguage?.isEmpty == false)
         preferOriginalTitles = c.safeDecode(Bool.self, forKey: .preferOriginalTitles, default: d.preferOriginalTitles)
         deArrowEnabled = c.safeDecode(Bool.self, forKey: .deArrowEnabled, default: d.deArrowEnabled)
         poTokenServiceURL = c.safeDecode(URL?.self, forKey: .poTokenServiceURL, default: d.poTokenServiceURL)

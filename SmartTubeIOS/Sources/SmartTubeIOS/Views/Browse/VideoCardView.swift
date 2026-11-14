@@ -390,7 +390,12 @@ public struct VideoCardView: View {
             .focusEffectDisabled()
             .overlay {
                 RoundedRectangle(cornerRadius: TVBrowseLayout.cornerRadius)
-                    .strokeBorder(isFocused ? Color.white : .clear, lineWidth: 3)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(0.95), .white.opacity(0.25), .white.opacity(0.65)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 2
+                    )
+                    .opacity(isFocused ? 1 : 0)
             }
             .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 16, y: 8)
             .scaleEffect(isFocused ? TVBrowseLayout.focusScale : 1.0)

@@ -154,6 +154,8 @@ public final class HomeViewModel {
     private var paginationTasks: [String: Task<Void, Never>] = [:]
     private var generation = 0
     private var consumedPageTokens: [String: Set<String>] = [:]
+    private var recommendations: BrowseViewModel?
+    private var recommendationSettings: AppSettings?
     private var hideObserverTasks: [Task<Void, Never>] = []
     /// Tracks whether a non-nil auth token has been set. Used to distinguish a
     /// sign-in event (nil → non-nil) from a token refresh (non-nil → new non-nil)
@@ -186,6 +188,7 @@ public final class HomeViewModel {
     }
 
     public func removeVideo(id: String) {
+        recommendations?.removeVideo(id: id)
         for i in sections.indices {
             sections[i].videos.removeAll { $0.id == id }
         }
@@ -193,6 +196,7 @@ public final class HomeViewModel {
     }
 
     public func removeChannel(id: String) {
+        recommendations?.removeChannel(id: id)
         for i in sections.indices {
             sections[i].videos.removeAll { $0.channelId == id }
         }
@@ -204,6 +208,7 @@ public final class HomeViewModel {
     /// that create short-lived `HomeViewModel` instances — e.g. tests — should
     /// call this when done to avoid orphaned tasks bleeding state into later use.
     public func cancel() {
+        recommendations?.cancel()
         loadTask?.cancel()
         paginationTasks.values.forEach { $0.cancel() }
         shortsPreloadTask?.cancel()
@@ -214,6 +219,8 @@ public final class HomeViewModel {
 
     public func load() {
         generation += 1
+        recommendations?.cancel()
+        recommendations = nil
         paginationTasks.values.forEach { $0.cancel() }
         paginationTasks.removeAll()
         consumedPageTokens.removeAll()
@@ -236,18 +243,23 @@ public final class HomeViewModel {
             // The TV home feed (FEwhat_to_watch) never includes a Shorts shelf.
             async let fetchedShortsResult: ([Video], String?) = HomeViewModel.fetchShortsVideos(api: self.api)
 
-            await withTaskGroup(of: (String, [Video], String?).self) { group in
+            await withTaskGroup(of: (String, [Video], String?, [VideoGroup]?).self) { group in
                 for state in sections {
                     let sectionId = state.id
                     let type = state.section.type
                     let api = self.api
                     group.addTask {
-                        let (videos, token) = await HomeViewModel.fetchVideos(type: type, api: api)
-                        return (sectionId, videos, token)
+                        let (videos, token, rows) = await HomeViewModel.fetchVideos(type: type, api: api)
+                        return (sectionId, videos, token, rows)
                     }
                 }
-                for await (sectionId, videos, token) in group {
+                for await (sectionId, videos, token, rows) in group {
                     guard !Task.isCancelled else { break }
+                    if let rows {
+                        let pager = BrowseViewModel(api: api, initialSection: BrowseSection(type: .home))
+                        pager.seedHomeRecommendations(rows)
+                        recommendations = pager
+                    }
                     if let idx = sections.firstIndex(where: { $0.id == sectionId }) {
                         sections[idx].videos = videos
                         sections[idx].nextPageToken = token
@@ -262,6 +274,7 @@ public final class HomeViewModel {
                     }
                 }
             }
+            guard !Task.isCancelled else { return }
             // Both sections are now loaded. Rebuild the full interleaved list once,
             // replacing the partial first-arrived list. This is a single atomic swap
             // rather than incremental insertions, so existing card positions don't jump.
@@ -312,6 +325,12 @@ public final class HomeViewModel {
     // MARK: - Pagination
 
     public func loadMore(sectionId: String) {
+        if let state = sections.first(where: { $0.id == sectionId }), state.section.type == .home,
+            recommendations != nil
+        {
+            startRecommendationRequest(preload: false)
+            return
+        }
         guard let idx = sections.firstIndex(where: { $0.id == sectionId }),
             let token = sections[idx].nextPageToken,
             !sections[idx].isLoadingMore,
@@ -362,10 +381,59 @@ public final class HomeViewModel {
     /// Called by the merged home feed when the user scrolls near the bottom.
     /// Pages both the recommended and subscriptions sections simultaneously so
     /// the interleaved list keeps growing evenly.
-    public func loadMoreMerged(automatically: Bool = false) {
+    public func loadMoreMerged(automatically: Bool = false, settings: AppSettings? = nil) {
+        if let settings { recommendationSettings = settings }
         for state in sections where state.section.type == .home || state.section.type == .subscriptions {
             if automatically && state.hasFailed { continue }
             loadMore(sectionId: state.id)
+        }
+    }
+
+    public var canFindMoreRecommendations: Bool { recommendations != nil }
+
+    /// Warm the same shelf-aware pager used by Apple TV, without blocking the
+    /// iPhone's first cards or allowing a view redraw to cancel the request.
+    public func preloadRecommendations(settings: AppSettings) async {
+        recommendationSettings = settings
+        startRecommendationRequest(preload: true)
+        if let id = sections.first(where: { $0.section.type == .home })?.id {
+            await paginationTasks[id]?.value
+        }
+    }
+
+    private func startRecommendationRequest(preload: Bool) {
+        guard !isRefreshing, let recommendations,
+            let index = sections.firstIndex(where: { $0.section.type == .home }),
+            !sections[index].isLoading, !sections[index].isLoadingMore
+        else { return }
+        let id = sections[index].id
+        let requestGeneration = generation
+        let settings = recommendationSettings
+        sections[index].isLoadingMore = true
+        sections[index].hasFailed = false
+        recommendations.error = nil
+        paginationTasks[id] = Task {
+            if preload {
+                await recommendations.preloadHomeRecommendations(settings: settings)
+            } else {
+                await recommendations.loadMoreHomeRecommendations(settings: settings)
+            }
+            guard !Task.isCancelled, generation == requestGeneration,
+                let index = sections.firstIndex(where: { $0.id == id })
+            else { return }
+            // Flatten only after paging: flattening the response before paging
+            // used to discard horizontal shelf cursors on iPhone.
+            let videos = recommendations.videoGroups.flatMap(\.videos)
+            var seen = Set(mergedVideos.map(\.id))
+            mergedVideos.append(contentsOf: videos.filter { seen.insert($0.id).inserted })
+            var sectionIDs = Set(sections[index].videos.map(\.id))
+            sections[index].videos.append(contentsOf: videos.filter { sectionIDs.insert($0.id).inserted })
+            sections[index].nextPageToken =
+                recommendations.videoGroups.last?.nextPageToken
+                ?? recommendations.videoGroups.compactMap(\.shelfContinuationToken).first
+            sections[index].hasFailed = recommendations.error != nil
+            sections[index].isLoadingMore = false
+            paginationTasks.removeValue(forKey: id)
         }
     }
 
@@ -538,7 +606,7 @@ public final class HomeViewModel {
     /// calls can overlap.
     private static func fetchVideos(
         type: BrowseSection.SectionType, api: any InnerTubeAPIProtocol
-    ) async -> ([Video], String?) {
+    ) async -> ([Video], String?, [VideoGroup]?) {
         do {
             switch type {
             case .subscriptions:
@@ -547,7 +615,7 @@ public final class HomeViewModel {
                 homeLog.notice(
                     "fetchVideos subs: total=\(group.videos.count) shorts=\(shortsCount) regular=\(group.videos.count - shortsCount)"
                 )
-                return (group.videos, group.nextPageToken)
+                return (group.videos, group.nextPageToken, nil)
             case .home:
                 let rows = try await api.fetchHomeRows()
                 let token = rows.last(where: { $0.nextPageToken != nil })?.nextPageToken
@@ -560,15 +628,15 @@ public final class HomeViewModel {
                 if deduped.isEmpty {
                     // Home feed empty (no watch history / feedNudgeRenderer) — fall back to popular
                     let popular = try await api.search(query: "popular")
-                    return (popular.videos, popular.nextPageToken.map { popularContinuationPrefix + $0 })
+                    return (popular.videos, popular.nextPageToken.map { popularContinuationPrefix + $0 }, nil)
                 }
-                return (deduped, token)
+                return (deduped, token, rows)
             default:
-                return ([], nil)
+                return ([], nil, nil)
             }
         } catch {
             homeLog.error("HomeViewModel fetch \(String(describing: type)): \(error.localizedDescription)")
-            return ([], nil)
+            return ([], nil, nil)
         }
     }
 

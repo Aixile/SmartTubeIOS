@@ -23,6 +23,11 @@ private let pickerLog = DiagnosticLogger(category: "PlayerMenu")
 //   • presentShareSheet(url:)    — UIActivityViewController (iOS only)
 
 extension PlayerView {
+    func selectCaptionAndSave(_ track: CaptionTrack?, rememberLanguage: Bool = true) {
+        vm.selectCaption(track, rememberLanguage: rememberLanguage)
+        store.settings.captionsEnabledByDefault = track != nil
+        if rememberLanguage, let track { store.settings.preferredCaptionLanguage = track.languageCode }
+    }
 
     // MARK: - Quality picker overlay
 
@@ -334,7 +339,7 @@ extension PlayerView {
                     VStack(spacing: 0) {
                         // Off row
                         Button {
-                            vm.selectCaption(nil)
+                            selectCaptionAndSave(nil)
                             showCaptionPicker = false
                         } label: {
                             HStack {
@@ -358,7 +363,7 @@ extension PlayerView {
                         Divider()
                         ForEach(vm.availableCaptions) { track in
                             Button {
-                                vm.selectCaption(track)
+                                selectCaptionAndSave(track)
                                 showCaptionPicker = false
                             } label: {
                                 HStack {

@@ -241,10 +241,13 @@ extension PlayerView {
                 VStack(spacing: 0) {
                     Spacer()
                     CaptionCueView(text: cue.text)
-                        // When controls are visible the scrub bar + bottom controls
-                        // occupy ~130pt. Push captions above that area. When controls
-                        // are hidden, a small margin from the safe-area bottom is enough.
-                        .padding(.bottom, vm.controlsVisible ? 130 : 24)
+                        // Keep captions above transport controls and chapter text.
+                        // TV controls need more clearance than the compact phone row.
+                        #if os(tvOS)
+                    .padding(.bottom, vm.controlsVisible ? (vm.currentChapter == nil ? 220 : 260) : 48)
+                        #else
+                    .padding(.bottom, vm.controlsVisible ? 130 : 24)
+                        #endif
                         .animation(.easeInOut(duration: 0.2), value: vm.controlsVisible)
                 }
                 .ignoresSafeArea()
@@ -348,6 +351,7 @@ extension PlayerView {
                 )
                 guard !isAnyOverlayVisible && !isSkipToastActive else { return }
                 if let current = highlightedControl {
+                    tvShowNavigationControls()
                     tvActivateControl(current)
                 } else if vm.controlsVisible {
                     highlightedControl = .playPause
@@ -388,11 +392,11 @@ extension PlayerView {
                     return
                 }
                 if showDescriptionSheet {
-                    tvReturnToOptions()
+                    tvCloseInformationPanel()
                     return
                 }
                 if showCommentsSheet {
-                    tvReturnToOptions()
+                    tvCloseInformationPanel()
                     return
                 }
                 if highlightedControl != nil {
@@ -463,8 +467,11 @@ extension PlayerView {
                     // visible behind the overlay while it is open.
                     vm.cancelControlsHide()
                 } else {
-                    // Overlay dismissed — reclaim focus and clear nav state.
-                    highlightedControl = nil
+                    // Direct information shortcuts return to their own control;
+                    // options and other pickers retain their existing dismissal.
+                    highlightedControl = tvInformationReturnControl
+                    tvShowNavigationControls()
+                    tvInformationReturnControl = nil
                     playerFocused = true
                 }
             }

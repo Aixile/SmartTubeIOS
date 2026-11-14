@@ -36,6 +36,7 @@ enum TVBrowseLayout {
     static let cornerRadius: CGFloat = 16
     static let focusScale: CGFloat = 1.025
     static let sidebarWidth: CGFloat = 272
+    static let compactSidebarWidth: CGFloat = 84
     static let shelfCardWidth: CGFloat = 560
     static let thumbnailAspectRatio: CGFloat = 16 / 9
     static let cardMetadataHeight: CGFloat = 224

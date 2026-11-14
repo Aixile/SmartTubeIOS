@@ -28,6 +28,7 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
     var subscriptionsHandler: (@MainActor (String?) async throws -> VideoGroup)?
     var subscriptionsResult: VideoGroup = VideoGroup(title: "Subs", videos: [])
     var historyResult: VideoGroup = VideoGroup(title: "History", videos: [])
+    var historyHandler: (@MainActor (String?) async throws -> VideoGroup)?
     var shortsResult: VideoGroup = VideoGroup(title: "Shorts", videos: [])
     var shortsMoreResult: VideoGroup = VideoGroup(title: "Shorts", videos: [])
     /// When set, overrides `shortsMoreResult` and is called for each
@@ -85,6 +86,7 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
     func fetchHistory(continuationToken: String?) async throws -> VideoGroup {
         calls.append(Call(method: "fetchHistory", args: [continuationToken ?? "nil"]))
         if let e = errorToThrow { throw e }
+        if let historyHandler { return try await historyHandler(continuationToken) }
         return historyResult
     }
 
@@ -569,7 +571,7 @@ struct BrowseViewModelTests {
 
         let section = BrowseSection(id: "history", title: "History", type: .history)
         // Own empty local-history store: the shared one persists entries recorded by other
-        // player tests across runs, and local entries are shown first (#150).
+        // player tests across runs.
         let emptyLocal = LocalWatchHistoryStore(defaults: UserDefaults(suiteName: "hist-\(UUID().uuidString)")!)
         let vm = BrowseViewModel(api: mock, initialSection: section, localHistory: emptyLocal)
         vm.loadContent(for: section, refresh: true, source: "test")
@@ -579,8 +581,8 @@ struct BrowseViewModelTests {
         #expect(vm.videoGroups.first?.videos.first?.id == "histvid_AAAA")
     }
 
-    @Test("loadContent for .history shows local history first, then account history without duplicates (#150)")
-    func loadHistoryMergesLocalFirst() async {
+    @Test("History shows account watches first and local-only watches in a separate group")
+    func loadHistoryAccountFirst() async {
         let mock = MockInnerTubeAPI()
         mock.historyResult = VideoGroup(
             title: "History", videos: [makeVideo("histvid_AAAA"), makeVideo("histvid_BBBB")])
@@ -591,9 +593,12 @@ struct BrowseViewModelTests {
         let section = BrowseSection(id: "history", title: "History", type: .history)
         let vm = BrowseViewModel(api: mock, initialSection: section, localHistory: local)
         vm.loadContent(for: section, refresh: true, source: "test")
-        await waitForTasks(until: { vm.videoGroups.first?.videos.count == 3 })
+        await waitForTasks(until: { vm.videoGroups.count == 2 })
 
-        #expect(vm.videoGroups.first?.videos.map(\.id) == ["localonly_CCCC", "histvid_BBBB", "histvid_AAAA"])
+        #expect(vm.videoGroups.first?.title == "YouTube history")
+        #expect(vm.videoGroups.first?.videos.map(\.id) == ["histvid_AAAA", "histvid_BBBB"])
+        #expect(vm.videoGroups.last?.title == "On this device")
+        #expect(vm.videoGroups.last?.videos.map(\.id) == ["localonly_CCCC"])
     }
 
     @Test("loadContent for .history shows local history even when the account fetch yields nothing (#150)")

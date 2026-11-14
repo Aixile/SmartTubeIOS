@@ -13,6 +13,9 @@ struct TVPlayerOptionsPanel<Content: View>: View {
     var subtitle: String? = nil
     var isRoot = false
     var backTitle: String? = nil
+    var prefersBackFocus = false
+    var backFocusRequest = 0
+    var onDownFromBack: (() -> Void)? = nil
     let identifier: String
     let onBack: () -> Void
     @ViewBuilder let content: () -> Content
@@ -46,6 +49,11 @@ struct TVPlayerOptionsPanel<Content: View>: View {
                             .buttonStyle(TVPlayerOptionButtonStyle())
                             .focusEffectDisabled()
                             .focused($backFocused)
+                            .modifier(
+                                ConditionalMoveCommand(enabled: onDownFromBack != nil) { direction in
+                                    if direction == .down { onDownFromBack?() }
+                                }
+                            )
                             .accessibilityIdentifier(AccessibilityID.TVPlayerOptions.back(identifier, root: isRoot))
                         }
                         if let subtitle, !subtitle.isEmpty {
@@ -73,12 +81,8 @@ struct TVPlayerOptionsPanel<Content: View>: View {
                     width: min(TVPlayerPanelLayout.width, max(0, geometry.size.width - TVPlayerPanelLayout.margin * 2)),
                     height: max(0, geometry.size.height - TVPlayerPanelLayout.margin * 2)
                 )
-                .background {
-                    RoundedRectangle(cornerRadius: 28)
-                        .fill(Color(white: 0.075).opacity(0.98))
-                        .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(0.12)) }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 28))
+                .appGlassSurface(cornerRadius: 32)
+                .clipShape(RoundedRectangle(cornerRadius: 32))
                 .shadow(color: .black.opacity(0.5), radius: 28)
                 .padding(TVPlayerPanelLayout.margin)
             }
@@ -87,6 +91,14 @@ struct TVPlayerOptionsPanel<Content: View>: View {
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
         .accessibilityIdentifier(identifier)
+        .defaultFocus($backFocused, prefersBackFocus)
+        .onChange(of: backFocusRequest) { _, _ in backFocused = true }
+        .task {
+            guard prefersBackFocus else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            backFocused = true
+        }
         .onExitCommand(perform: onBack)
     }
 }

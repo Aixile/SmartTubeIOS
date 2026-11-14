@@ -60,8 +60,10 @@ struct TVSettingsCategoryButton: View {
     let title: String
     let symbol: String
     let selected: Bool
+    let focusID: String
+    var focus: FocusState<String?>.Binding
     let action: () -> Void
-    @FocusState private var focused: Bool
+    private var focused: Bool { focus.wrappedValue == focusID }
 
     var body: some View {
         Button(action: action) {
@@ -74,9 +76,9 @@ struct TVSettingsCategoryButton: View {
             .foregroundStyle(focused ? Color.black : Color.white.opacity(selected ? 1 : 0.7))
             .padding(.horizontal, 18)
             .frame(height: 68)
-            .background(
-                focused ? Color.white : Color.white.opacity(selected ? 0.1 : 0.035),
-                in: RoundedRectangle(cornerRadius: 14)
+            .appGlassSurface(
+                cornerRadius: 18, tint: selected ? Color.indigo.opacity(0.25) : nil,
+                prominent: focused, interactive: true
             )
             .overlay(alignment: .leading) {
                 if selected && !focused {
@@ -86,7 +88,7 @@ struct TVSettingsCategoryButton: View {
         }
         .buttonStyle(TVHomeNavigationButtonStyle())
         .focusEffectDisabled()
-        .focused($focused)
+        .focused(focus, equals: focusID)
     }
 }
 #endif

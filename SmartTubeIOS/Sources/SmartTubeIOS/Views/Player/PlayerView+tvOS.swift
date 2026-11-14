@@ -55,13 +55,13 @@ extension PlayerView {
     /// `tvNextControl(from:direction:)` rather than SwiftUI's native focus
     /// engine, giving full control over the d-pad routing logic.
     enum TVPlayerControl: Equatable {
-        case back, channel, more  // top row
+        case back, channel, description, comments, captions, more  // header
         case seekBack, playPause, seekForward  // centre row
         case prevVideo, prevChapter, nextChapter, nextVideo  // bottom row
 
         var isTopRow: Bool {
             switch self {
-            case .back, .channel, .more: true
+            case .back, .channel, .description, .comments, .captions, .more: true
             default: false
             }
         }
@@ -99,8 +99,11 @@ extension PlayerView {
         case .left:
             switch current {
             // top row
-            case .more: return .back
-            case .back: return .channel
+            case .more: return .captions
+            case .captions: return .back
+            case .back: return .comments
+            case .comments: return .description
+            case .description: return .channel
             // center row
             case .playPause: return .seekBack
             case .seekForward: return .playPause
@@ -113,8 +116,11 @@ extension PlayerView {
         case .right:
             switch current {
             // top row
-            case .back: return .more
-            case .channel: return .back
+            case .back: return .captions
+            case .captions: return .more
+            case .channel: return .description
+            case .description: return .comments
+            case .comments: return .back
             // center row
             case .seekBack: return .playPause
             case .playPause: return .seekForward
@@ -125,7 +131,14 @@ extension PlayerView {
             default: return current
             }
         case .up:
-            if current.isCenterRow { return current == .seekForward ? .more : .channel }
+            if current == .channel || current == .description || current == .comments { return .more }
+            if current.isCenterRow {
+                switch current {
+                case .seekBack: return .channel
+                case .seekForward: return .comments
+                default: return .description
+                }
+            }
             if !current.isCenterRow && !current.isTopRow {
                 // bottom row → center row (map by position)
                 switch current {
@@ -149,7 +162,6 @@ extension PlayerView {
 
     func tvShowNavigationControls() {
         vm.showControls()
-        vm.cancelControlsHide()
     }
 
     func tvOpenChannel() {
@@ -170,7 +182,28 @@ extension PlayerView {
             withAnimation(.none) { dismiss() }
         case .channel:
             tvOpenChannel()
+        case .description, .comments:
+            tvInformationReturnControl = control
+            highlightedControl = nil
+            if control == .description {
+                showDescriptionSheet = true
+            } else {
+                showCommentsSheet = true
+                loadComments()
+            }
+        case .captions:
+            if vm.selectedCaption != nil {
+                selectCaptionAndSave(nil)
+            } else if let track = CaptionPreference.select(
+                from: vm.availableCaptions, enabled: true,
+                preferredLanguage: store.settings.preferredCaptionLanguage)
+            {
+                // A quick toggle restores the saved preference without making
+                // a fallback track the preferred language for other videos.
+                selectCaptionAndSave(track, rememberLanguage: false)
+            }
         case .more:
+            tvInformationReturnControl = nil
             playerLog.notice("[tv] .more activated — setting showMoreMenu=true")
             showMoreMenu = true
             highlightedControl = nil

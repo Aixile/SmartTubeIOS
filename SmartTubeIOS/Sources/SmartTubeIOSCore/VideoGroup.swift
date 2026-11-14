@@ -8,6 +8,8 @@ public struct VideoGroup: Identifiable, Sendable {
     public var title: String?
     public var videos: [Video]
     public var nextPageToken: String?
+    /// Pages this horizontal shelf independently of the surrounding feed.
+    public var shelfContinuationToken: String?
     public var action: Action
     /// How this group should be laid out in the UI.
     /// `.row` renders as a horizontal scrolling shelf (home feed rows);
@@ -31,6 +33,7 @@ public struct VideoGroup: Identifiable, Sendable {
         title: String? = nil,
         videos: [Video] = [],
         nextPageToken: String? = nil,
+        shelfContinuationToken: String? = nil,
         action: Action = .replace,
         layout: Layout = .grid
     ) {
@@ -38,6 +41,7 @@ public struct VideoGroup: Identifiable, Sendable {
         self.title = title
         self.videos = videos
         self.nextPageToken = nextPageToken
+        self.shelfContinuationToken = shelfContinuationToken
         self.action = action
         self.layout = layout
     }
