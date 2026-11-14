@@ -21,7 +21,8 @@ struct TVSubscriptionsView: View {
     private static let allVideosID = "all"
     private static let railWidth: CGFloat = 300
     private static let avatarSize: CGFloat = 48
-    private static let columns = [GridItem(.flexible(), spacing: 28), GridItem(.flexible(), spacing: 28)]
+    private static let columns = Array(
+        repeating: GridItem(.flexible(), spacing: videoGridRowSpacing), count: TVBrowseLayout.columns - 1)
 
     private struct LoadContext: Equatable {
         let token: String?
@@ -180,7 +181,7 @@ struct TVSubscriptionsView: View {
                 }
             }
             ScrollView {
-                LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 28) {
+                LazyVGrid(columns: Self.columns, alignment: .leading, spacing: videoGridRowSpacing) {
                     ForEach(videos) { video in
                         VideoCardView(video: video, onSelect: { onSelectVideo(video) })
                             .accessibilityIdentifier(AccessibilityID.Channel.videoCard(video.id))

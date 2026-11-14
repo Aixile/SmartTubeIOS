@@ -278,6 +278,8 @@ public final class BrowseViewModel {
             }
         }
         fetchTask?.cancel()
+        // Publish loading before SwiftUI can render the newly cleared feed.
+        isLoading = true
         fetchTask = Task { await fetchSection(target) }
     }
 
@@ -527,8 +529,10 @@ public final class BrowseViewModel {
     }
 
     private func fetchSection(_ section: BrowseSection) async {
+        guard !Task.isCancelled else { return }
+        let generation = homePreloadGeneration
         isLoading = true
-        defer { isLoading = false }
+        defer { if generation == homePreloadGeneration { isLoading = false } }
         browseLog.notice("Fetching section: \(section.title) (\(String(describing: section.type)))")
         do {
             try await withThrowingTaskGroup(of: Void.self) { group in

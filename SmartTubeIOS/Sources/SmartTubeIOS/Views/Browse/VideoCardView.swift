@@ -462,23 +462,25 @@ public struct VideoCardView: View {
                 .overlay(alignment: .topTrailing) {
                     if WatchLaterMembershipStore.shared.contains(video.id) { watchLaterSavedBadge }
                 }
+                .overlay(alignment: .bottomLeading) {
+                    VideoMembershipBadge(video: video).padding(10)
+                }
                 .clipShape(RoundedRectangle(cornerRadius: TVBrowseLayout.cornerRadius))
-            VStack(alignment: .leading, spacing: 9) {
-                VideoMembershipBadge(video: video)
+            VStack(alignment: .leading, spacing: 6) {
                 VideoTitleText(video: video)
-                    .font(.system(size: 28, weight: .semibold))
+                    .font(.system(size: 24, weight: .semibold))
                     .lineLimit(2, reservesSpace: true)
                     .accessibilityIdentifier(AccessibilityID.VideoCard.title)
                 Text(tvMetadataVideo.channelTitle)
-                    .font(.system(size: 24, weight: .medium))
+                    .font(.system(size: 21, weight: .medium))
                     .foregroundStyle(.white.opacity(0.85))
                     .lineLimit(1)
                     .accessibilityIdentifier(AccessibilityID.VideoCard.channel)
                 tvBrowsingMetadata
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 16)
-            .padding(.bottom, 14)
+            .padding(.horizontal, 10)
+            .padding(.top, 12)
+            .padding(.bottom, 10)
             // Reserve a metadata region independently of the thumbnail and the
             // horizontal shelf's height. Long titles must not squeeze these rows.
             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -507,7 +509,7 @@ public struct VideoCardView: View {
                 .accessibilityIdentifier(AccessibilityID.VideoCard.uploadTime)
             }
         }
-        .font(.system(size: 22))
+        .font(.system(size: 20))
         .foregroundStyle(.white.opacity(0.7))
         .lineLimit(1)
         .minimumScaleFactor(0.85)

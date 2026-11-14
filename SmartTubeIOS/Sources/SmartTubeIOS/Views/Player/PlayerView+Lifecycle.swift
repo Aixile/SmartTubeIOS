@@ -311,10 +311,10 @@ extension PlayerView {
             // focus engine to pick a child element or leaving focus on the previous screen.
             .focusScope(playerBodyNamespace)
             .prefersDefaultFocus(in: playerBodyNamespace)
-            .focusable(!isAnyOverlayVisible && !isSkipToastActive)
+            .focusable(!isAnyOverlayVisible)
             .focused($playerFocused)
             .modifier(
-                ConditionalMoveCommand(enabled: !isAnyOverlayVisible && !isSkipToastActive) { direction in
+                ConditionalMoveCommand(enabled: !isAnyOverlayVisible) { direction in
                     swipeLog.debug(
                         "[tv] onMoveCommand dir=\(String(describing: direction)) highlighted=\(String(describing: highlightedControl))"
                     )
@@ -349,7 +349,7 @@ extension PlayerView {
                 swipeLog.notice(
                     "[tv] onTapGesture (select) — isAnyOverlayVisible=\(isAnyOverlayVisible) highlighted=\(String(describing: highlightedControl)) controlsVisible=\(vm.controlsVisible)"
                 )
-                guard !isAnyOverlayVisible && !isSkipToastActive else { return }
+                guard !isAnyOverlayVisible else { return }
                 if let current = highlightedControl {
                     tvShowNavigationControls()
                     tvActivateControl(current)
@@ -430,25 +430,17 @@ extension PlayerView {
             .onChange(of: vm.currentToastSegment) { _, segment in
                 swipeLog.notice(
                     "[tv] currentToastSegment changed → \(segment == nil ? "nil" : segment!.category.rawValue)")
-                if segment != nil {
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 50_000_000)
-                        skipToastButtonFocused = true
-                        swipeLog.notice("[tv] skipToastButtonFocused set → true")
-                    }
-                } else {
-                    skipToastButtonFocused = false
-                    if !isAnyOverlayVisible {
-                        playerFocused = true
-                    }
-                }
+                highlightedControl = TVPlayerNavigation.afterSkipChange(
+                    current: highlightedControl, skipAvailable: segment != nil,
+                    controlsVisible: vm.controlsVisible, overlayVisible: isAnyOverlayVisible)
+                if !isAnyOverlayVisible { playerFocused = true }
             }
             .onChange(of: vm.controlsVisible) { _, visible in
                 swipeLog.debug(
                     "[tv] controlsVisible changed → \(visible) highlighted=\(String(describing: highlightedControl)) isAnyOverlayVisible=\(isAnyOverlayVisible)"
                 )
                 if !visible {
-                    highlightedControl = nil
+                    if highlightedControl != .skipSegment { highlightedControl = nil }
                     // Only reclaim player focus when no overlay is open.
                     // focusScope(moreMenuNamespace) keeps focus inside the menu when
                     // controls hide, so no re-assertion is needed (and re-asserting

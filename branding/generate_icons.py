@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BRANDING = ROOT / "branding"
 IOS_SET = ROOT / "SmartTubeApp/SmartTubeApp/Assets.xcassets/AppIcon.appiconset"
 TV_BRAND = ROOT / "SmartTubeApp/Smart Tube/Assets.xcassets/App Icon & Top Shelf Image.brandassets"
+TV_LOGO = ROOT / "SmartTubeApp/Smart Tube/Assets.xcassets/BrightTubeLogo.imageset"
 
 INK = "#0E0E12"
 PAPER_TOP = "#FFFFFF"
@@ -102,6 +103,7 @@ def top_shelf(width: int, height: int) -> str:
 def main() -> None:
     light = ios_light()
     (BRANDING / "brighttube-icon.svg").write_text(light)
+    render(light, TV_LOGO / "brighttube-logo.png", 512, opaque=True)
 
     for size in IOS_SIZES:
         render(light, IOS_SET / f"icon-{size}.png", size, opaque=True)

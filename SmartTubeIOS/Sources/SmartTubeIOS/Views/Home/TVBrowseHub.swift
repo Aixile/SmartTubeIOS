@@ -78,11 +78,12 @@ struct TVBrowseHub: View {
         .toolbar(.hidden, for: .navigationBar)
         .task {
             guard !hasLoaded else { return }
-            hasLoaded = true
             await api.setFeedCountry(store.settings.feedCountryCode)
+            guard !Task.isCancelled else { return }
             // The app entry point owns authentication. Start the selected feed
             // after the country is applied, without overwriting a remote selection.
             if let section, section != .settings { browse.reload(section: BrowseSection(type: section)) }
+            hasLoaded = true
             await topics.loadTopics()
         }
         .onChange(of: store.settings.feedCountryCode) { _, code in
@@ -216,10 +217,14 @@ struct TVBrowseHub: View {
         }
     }
 
+    private var isPreparingFeed: Bool {
+        !hasLoaded || (groups.isEmpty && (browse.isLoading || browse.isLoadingMore))
+    }
+
     private var shelves: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 36) {
-                if browse.isLoading, browse.videoGroups.isEmpty {
+            LazyVStack(alignment: .leading, spacing: videoGridRowSpacing) {
+                if isPreparingFeed {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 400)
                 }
                 ForEach(groups) { group in
@@ -247,7 +252,7 @@ struct TVBrowseHub: View {
                     ContentUnavailableView(
                         "Sign in to see this feed", systemImage: AppSymbol.personCircle,
                         description: Text("Open Settings to connect your YouTube account."))
-                } else if groups.isEmpty, !browse.isLoading {
+                } else if groups.isEmpty, !isPreparingFeed {
                     ContentUnavailableView(
                         "No videos available", systemImage: AppSymbol.tvMediabox,
                         description: Text("Try refreshing, adjusting filters, or choosing another feed country."))

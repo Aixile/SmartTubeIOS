@@ -1,4 +1,15 @@
 enum AccessibilityID {
+    enum Search {
+        static let bar = "search.bar"
+        static let clear = "search.clearButton"
+        static let filters = "search.filterButton"
+        static let filterPanel = "search.filterSheet"
+        static let applyFilters = "search.filters.apply"
+        static let results = "search.results"
+        static let suggestions = "search.suggestionsContainer"
+        static func suggestion(_ term: String) -> String { "search.suggestion.\(term)" }
+        static func history(_ term: String) -> String { "search.history.\(term)" }
+    }
     enum Comments {
         static let top = "comments.sort.top"
         static let newest = "comments.sort.newest"

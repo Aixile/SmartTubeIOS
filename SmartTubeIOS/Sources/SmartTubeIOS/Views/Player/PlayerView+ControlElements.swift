@@ -854,15 +854,15 @@ extension PlayerView {
                         #if os(tvOS)
                         Label("Skip \(seg.category.displayName)", systemImage: AppSymbol.skipSegment)
                             .font(.system(size: 23, weight: .semibold))
-                            .foregroundStyle(skipToastButtonFocused ? Color.black : Color.white)
+                            .foregroundStyle(highlightedControl == .skipSegment ? Color.black : Color.white)
                             .padding(.horizontal, 24).padding(.vertical, 18)
                             .background(
-                                skipToastButtonFocused ? Color.white : Color(white: 0.08).opacity(0.95),
+                                highlightedControl == .skipSegment ? Color.white : Color(white: 0.08).opacity(0.95),
                                 in: RoundedRectangle(cornerRadius: 16)
                             )
                             .overlay {
                                 RoundedRectangle(cornerRadius: 16).strokeBorder(
-                                    .white.opacity(skipToastButtonFocused ? 1 : 0.25))
+                                    .white.opacity(highlightedControl == .skipSegment ? 1 : 0.25))
                             }
                         #else
                         Text("Skip \(seg.category.displayName)")
@@ -877,20 +877,9 @@ extension PlayerView {
                     .tint(seg.category.color)
                     #endif
                     #if os(tvOS)
-                    // When the skip-toast button is focused, D-pad left/right must still
-                    // seek. Without this modifier the move event is consumed by the button
-                    // and the ConditionalMoveCommand on the player body never fires
-                    // (it is intentionally disabled while the toast is active so that the
-                    // focus engine can see the button). Adding onMoveCommand here gives
-                    // the button a way to pass the direction through to seeking.
-                    .onMoveCommand { direction in
-                        switch direction {
-                        case .left: vm.seekRelative(seconds: -Double(store.settings.seekBackSeconds))
-                        case .right: vm.seekRelative(seconds: Double(store.settings.seekForwardSeconds))
-                        default: break
-                        }
-                    }
-                    .focused($skipToastButtonFocused)
+                    // The player owns remote focus, just as it does for transport
+                    // controls. A native focus target here would trap movement.
+                    .focusable(false)
                     #endif
                     #if os(tvOS)
                     .padding(.trailing, TVBrowseLayout.horizontalInset)

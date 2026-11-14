@@ -54,24 +54,7 @@ extension PlayerView {
     /// Navigation between controls is handled entirely in software via
     /// `tvNextControl(from:direction:)` rather than SwiftUI's native focus
     /// engine, giving full control over the d-pad routing logic.
-    enum TVPlayerControl: Equatable {
-        case back, channel, description, comments, captions, more  // header
-        case seekBack, playPause, seekForward  // centre row
-        case prevVideo, prevChapter, nextChapter, nextVideo  // bottom row
-
-        var isTopRow: Bool {
-            switch self {
-            case .back, .channel, .description, .comments, .captions, .more: true
-            default: false
-            }
-        }
-        var isCenterRow: Bool {
-            switch self {
-            case .seekBack, .playPause, .seekForward: true
-            default: false
-            }
-        }
-    }
+    typealias TVPlayerControl = TVPlayerNavigation.Control
 
     // MARK: - Overlay state
 
@@ -95,69 +78,16 @@ extension PlayerView {
 
     /// Returns the next control to highlight when the user presses a d-pad direction.
     func tvNextControl(from current: TVPlayerControl, direction: MoveCommandDirection) -> TVPlayerControl {
+        let movement: TVPlayerNavigation.Direction
         switch direction {
-        case .left:
-            switch current {
-            // top row
-            case .more: return .captions
-            case .captions: return .back
-            case .back: return .comments
-            case .comments: return .description
-            case .description: return .channel
-            // center row
-            case .playPause: return .seekBack
-            case .seekForward: return .playPause
-            // bottom row
-            case .prevChapter: return .prevVideo
-            case .nextChapter: return .prevChapter
-            case .nextVideo: return vm.chapters.isEmpty ? .prevVideo : .nextChapter
-            default: return current
-            }
-        case .right:
-            switch current {
-            // top row
-            case .back: return .captions
-            case .captions: return .more
-            case .channel: return .description
-            case .description: return .comments
-            case .comments: return .back
-            // center row
-            case .seekBack: return .playPause
-            case .playPause: return .seekForward
-            // bottom row
-            case .prevVideo: return vm.chapters.isEmpty ? .nextVideo : .prevChapter
-            case .prevChapter: return .nextChapter
-            case .nextChapter: return .nextVideo
-            default: return current
-            }
-        case .up:
-            if current == .channel || current == .description || current == .comments { return .more }
-            if current.isCenterRow {
-                switch current {
-                case .seekBack: return .channel
-                case .seekForward: return .comments
-                default: return .description
-                }
-            }
-            if !current.isCenterRow && !current.isTopRow {
-                // bottom row → center row (map by position)
-                switch current {
-                case .prevVideo, .prevChapter: return .seekBack
-                default: return .seekForward
-                }
-            }
-            return current  // already at top
-        case .down:
-            if current.isTopRow { return .playPause }  // top row → center row
-            if current.isCenterRow {  // center row → bottom row
-                switch current {
-                case .seekBack: return vm.chapters.isEmpty ? .prevVideo : .prevChapter
-                default: return vm.chapters.isEmpty ? .nextVideo : .nextChapter
-                }
-            }
-            return current  // already at bottom
+        case .left: movement = .left
+        case .right: movement = .right
+        case .up: movement = .up
+        case .down: movement = .down
         @unknown default: return current
         }
+        return TVPlayerNavigation.next(
+            from: current, direction: movement, hasChapters: !vm.chapters.isEmpty, skipAvailable: isSkipToastActive)
     }
 
     func tvShowNavigationControls() {
@@ -214,6 +144,7 @@ extension PlayerView {
         case .prevChapter: if vm.hasPreviousChapter { vm.skipToPreviousChapter() }
         case .nextChapter: if vm.hasNextChapter { vm.skipToNextChapter() }
         case .nextVideo: if vm.hasNext { vm.playNext() }
+        case .skipSegment: vm.skipToastSegment()
         }
     }
 

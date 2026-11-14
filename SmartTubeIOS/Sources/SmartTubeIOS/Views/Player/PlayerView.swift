@@ -94,7 +94,6 @@ public struct PlayerView: View {
     @State var tvOptionsReturnRow: MoreMenuRow = .speed
     /// Return directly to the shortcut when information was opened from the player.
     @State var tvInformationReturnControl: TVPlayerControl?
-    @FocusState var skipToastButtonFocused: Bool
     #endif
 
     /// Scales player control icon sizes up on iPad so they're easier to tap.

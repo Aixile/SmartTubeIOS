@@ -21,6 +21,15 @@ public struct SearchView: View {
     public init() {}
 
     public var body: some View {
+        #if os(tvOS)
+        TVSearchView { selectedVideo = $0 }
+            .navigationDestination(item: $selectedVideo) { PlayerView(video: $0, api: api) }
+            .navigationDestination(item: $channelDestination) { ChannelView(channelId: $0.channelId) }
+            .onReceive(NotificationCenter.default.publisher(for: .openChannel)) { note in
+                guard let id = note.userInfo?["channelId"] as? String, !id.isEmpty else { return }
+                channelDestination = ChannelDestination(channelId: id)
+            }
+        #else
         VStack(spacing: 0) {
             searchBar
             Divider()
@@ -73,6 +82,7 @@ public struct SearchView: View {
         .onChange(of: isSearchFocused) { _, focused in
             if focused { Task { await vm.updateSuggestions(for: vm.query) } }
         }
+        #endif
     }
 
     // MARK: - Search bar

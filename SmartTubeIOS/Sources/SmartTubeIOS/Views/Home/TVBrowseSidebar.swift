@@ -18,11 +18,11 @@ struct TVBrowseSidebar: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 16) {
-                    Image(systemName: AppSymbol.play)
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundStyle(.white)
+                    Image("BrightTubeLogo", bundle: .main)
+                        .resizable().scaledToFit()
                         .frame(width: 48, height: 48)
-                        .background(TVBrowseLayout.brandGradient, in: RoundedRectangle(cornerRadius: 15))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .accessibilityHidden(true)
                     if expanded { Text("BrightTube").font(.system(size: 27, weight: .bold)) }
                 }
                 .frame(height: 72, alignment: .leading)

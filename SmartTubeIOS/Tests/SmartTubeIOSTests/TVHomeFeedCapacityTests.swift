@@ -6,6 +6,15 @@ import Testing
 @Suite("TV Home feed capacity")
 @MainActor
 struct TVHomeFeedCapacityTests {
+    @Test("A queued initial load publishes loading before the request starts")
+    func startupDoesNotPresentAnEmptyFeed() {
+        let model = BrowseViewModel(api: MockInnerTubeAPI(), initialSection: BrowseSection(type: .home))
+        defer { model.cancel() }
+        model.loadContent()
+        #expect(model.isLoading)
+        #expect(model.videoGroups.isEmpty)
+    }
+
     private func row(_ page: Int, count: Int = 20, token: String? = nil) -> VideoGroup {
         VideoGroup(
             title: "Shelf \(page)",

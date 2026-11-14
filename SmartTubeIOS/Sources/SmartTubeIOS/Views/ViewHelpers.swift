@@ -31,22 +31,22 @@ enum BrowseHeaderLayout {
 /// TV cards need room for readable titles and a focus outline from couch distance.
 #if os(tvOS)
 enum TVBrowseLayout {
-    static let columns = 3
+    static let columns = 4
     static let horizontalInset: CGFloat = 56
     static let cornerRadius: CGFloat = 16
     static let focusScale: CGFloat = 1.025
     static let sidebarWidth: CGFloat = 272
     static let compactSidebarWidth: CGFloat = 84
-    static let shelfCardWidth: CGFloat = 560
+    static let shelfCardWidth: CGFloat = 400
     static let thumbnailAspectRatio: CGFloat = 16 / 9
-    static let cardMetadataHeight: CGFloat = 224
-    static let shelfVerticalInset: CGFloat = 20
+    static let cardMetadataHeight: CGFloat = 156
+    static let shelfVerticalInset: CGFloat = 12
     static let shelfHeight = shelfCardWidth / thumbnailAspectRatio + cardMetadataHeight + shelfVerticalInset * 2
     static let brandGradient = LinearGradient(
         colors: [Color(red: 0.62, green: 0.42, blue: 1), Color(red: 0.32, green: 0.36, blue: 0.95)],
         startPoint: .topLeading, endPoint: .bottomTrailing)
 }
-let videoGridRowSpacing: CGFloat = 40
+let videoGridRowSpacing: CGFloat = 20
 let videoGridColumns = Array(
     repeating: GridItem(.flexible(), spacing: videoGridRowSpacing), count: TVBrowseLayout.columns)
 #else
