@@ -25,6 +25,7 @@ extension AuthService {
     /// On success, sets `self.sapisid` to the extracted value.
     /// All errors are caught internally; this method never throws.
     func fetchYouTubeWebCookies() async {
+        let generation = sessionGeneration
         // Use validAccessToken() so we refresh an expired token before making API calls.
         // This handles the case where accessToken was cleared at startup (expired) but
         // refreshToken is still valid — common after an overnight Mac restart.
@@ -40,17 +41,20 @@ extension AuthService {
 
         // Diagnostic + gaiaId extraction: tokeninfo returns `sub` (numeric Gaia ID) when `openid`
         // scope is present. Required for the MultiBearer Multilogin request format.
-        if let infoURL = URL(string: "https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=\(token)"),
-            let (infoData, _) = try? await URLSession.shared.data(from: infoURL)
-        {
-            let infoStr = String(data: infoData, encoding: .utf8) ?? "<non-UTF8>"
-            authLog.notice("[cookies] tokeninfo=\(infoStr)")
+        // The token goes in the POST body, never the URL, so it cannot end up in
+        // URL logs; the response (account identifiers) is never logged.
+        var infoRequest = URLRequest(url: Self.tokenInfoURL)
+        infoRequest.httpMethod = "POST"
+        infoRequest.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        infoRequest.httpBody = formEncode(["access_token": token])
+        if let (infoData, _) = try? await URLSession.shared.data(for: infoRequest) {
+            guard generation == sessionGeneration else { return }
             // Extract gaiaId from `sub` claim (only present when openid scope is in token)
             if let infoJSON = try? JSONSerialization.jsonObject(with: infoData) as? [String: Any],
                 let sub = infoJSON["sub"] as? String, !sub.isEmpty
             {
                 gaiaId = sub
-                authLog.notice("[cookies] gaiaId=\(sub) — MultiBearer Multilogin enabled")
+                authLog.notice("[cookies] gaiaId found — MultiBearer Multilogin enabled")
             } else {
                 authLog.notice("[cookies] gaiaId not in tokeninfo — token missing openid scope; need re-sign-in")
             }
@@ -84,9 +88,14 @@ extension AuthService {
             authLog.notice(
                 "[cookies] OAuthLogin did not redirect (HTTP \(code)) WWW-Authenticate=\(wwwAuth) — trying Multilogin fallback"
             )
-            await fetchSAPISIDViaMultilogin(token: token)
+            guard generation == sessionGeneration else { return }
+            await fetchSAPISIDViaMultilogin(token: token, generation: generation)
             return
         }
+
+        // Signed out while OAuthLogin was in flight — MergeSession would set fresh
+        // session cookies, so stop here.
+        guard generation == sessionGeneration else { return }
 
         authLog.notice("[cookies] OAuthLogin redirect received — loading MergeSession")
 
@@ -96,6 +105,12 @@ extension AuthService {
             let (_, _) = try await URLSession.shared.data(from: mergeURL)
         } catch {
             authLog.notice("[cookies] MergeSession request failed: \(error.localizedDescription)")
+            return
+        }
+
+        // Signed out while MergeSession was in flight — remove the cookies it just set.
+        guard generation == sessionGeneration else {
+            clearWebSession()
             return
         }
 
@@ -123,7 +138,7 @@ extension AuthService {
     /// - Body: " " (space) to force POST — Chromium pattern
     ///
     /// Reference: chromium/src/google_apis/gaia/gaia_auth_fetcher.cc StartOAuthMultilogin()
-    private func fetchSAPISIDViaMultilogin(token: String) async {
+    private func fetchSAPISIDViaMultilogin(token: String, generation: Int) async {
         guard
             let url = URL(string: "https://accounts.google.com/oauth/multilogin?source=ChromiumBrowser&reuseCookies=0")
         else { return }
@@ -133,7 +148,7 @@ extension AuthService {
         // gaiaId is the numeric Gaia ID (OIDC `sub` claim) from tokeninfo when openid scope is present.
         if let gid = gaiaId, !gid.isEmpty {
             request.setValue("MultiBearer \(token):\(gid)", forHTTPHeaderField: "Authorization")
-            authLog.notice("[cookies] Multilogin MultiBearer with gaiaId=\(gid)")
+            authLog.notice("[cookies] Multilogin MultiBearer with gaiaId")
         } else {
             // Fallback: old Bearer format — likely to fail (INVALID_INPUT) without gaiaId.
             // User must sign out + sign in to get an openid-scoped token.
@@ -155,8 +170,14 @@ extension AuthService {
 
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-            let body = String(data: data, encoding: .utf8) ?? "<non-UTF8>"
-            authLog.notice("[cookies] Multilogin HTTP \(code) body=\(body) — SAPISID via Multilogin unavailable")
+            authLog.notice(
+                "[cookies] Multilogin HTTP \(code) (\(data.count) bytes) — SAPISID via Multilogin unavailable")
+            return
+        }
+
+        // Signed out while Multilogin was in flight — drop the response.
+        guard generation == sessionGeneration else {
+            clearWebSession()
             return
         }
 

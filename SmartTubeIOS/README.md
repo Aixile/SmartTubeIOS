@@ -1,4 +1,4 @@
-# SmartTube
+# BrightTube
 
 A native Swift/SwiftUI YouTube client for **iPhone**, **iPad**, **macOS**, and **Apple TV**.
 
@@ -90,7 +90,7 @@ SmartTubeIOS/
 ### 1. Open in Xcode
 
 ```bash
-git clone https://github.com/milika/SmartTubeIOS
+git clone https://github.com/Aixile/SmartTubeIOS
 cd SmartTubeIOS
 open SmartTube.xcworkspace
 ```

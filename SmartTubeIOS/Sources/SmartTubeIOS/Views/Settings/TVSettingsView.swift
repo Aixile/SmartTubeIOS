@@ -43,7 +43,7 @@ struct TVSettingsView: View {
             case .sponsorBlock: "Choose which parts of a video to skip."
             case .titles: "Choose the titles and thumbnails you see."
             case .parental: "Protect Settings with a PIN."
-            case .about: "SmartTube for Apple TV."
+            case .about: "BrightTube for Apple TV."
             }
         }
     }
@@ -265,7 +265,6 @@ struct TVSettingsView: View {
                 "Watch history", id: "watchHistory", values: AppSettings.HistoryState.allCases,
                 selection: $store.settings.historyState
             ) { $0.rawValue.capitalized }
-            toggle("Sync to iCloud", id: "iCloud", selection: $store.settings.iCloudSyncEnabled)
             if !LocalWatchHistoryStore.shared.entries.isEmpty {
                 row("Clear history on this device", id: "clearHistory") { confirmation = .clearHistory }
             }

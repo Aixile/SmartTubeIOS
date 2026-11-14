@@ -62,7 +62,7 @@ struct TVBrowseHub: View {
             .focusSection()
             .modifier(
                 TVBackToSidebarModifier(
-                    enabled: section == .home,
+                    enabled: section == .home || destination == "search",
                     onBack: { sidebarFocusRequest += 1 })
             )
         }

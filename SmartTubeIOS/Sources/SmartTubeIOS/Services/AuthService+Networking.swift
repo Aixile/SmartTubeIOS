@@ -41,10 +41,19 @@ extension AuthService {
 
     // MARK: - Helpers
 
+    /// Characters that need no escaping in `application/x-www-form-urlencoded` data.
+    /// `.urlQueryAllowed` is too permissive here: it leaves `+`, `&` and `=` intact,
+    /// which would corrupt a token containing them.
+    private static let formAllowedCharacters: CharacterSet = {
+        var set = CharacterSet.alphanumerics
+        set.insert(charactersIn: "-._~")
+        return set
+    }()
+
     func formEncode(_ params: [String: String]) -> Data? {
         params.map { k, v in
-            let ek = k.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? k
-            let ev = v.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? v
+            let ek = k.addingPercentEncoding(withAllowedCharacters: Self.formAllowedCharacters) ?? k
+            let ev = v.addingPercentEncoding(withAllowedCharacters: Self.formAllowedCharacters) ?? v
             return "\(ek)=\(ev)"
         }
         .joined(separator: "&")

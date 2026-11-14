@@ -254,13 +254,11 @@ public struct SettingsView: View {
                 }
                 .accessibilityIdentifier("settings.clearLocalHistoryButton")
             }
-            Toggle("Sync to iCloud", isOn: $store.settings.iCloudSyncEnabled)
-                .accessibilityIdentifier("settings.iCloudSyncToggle")
         } header: {
             Text("General")
         } footer: {
             Text(
-                "Watch history is saved on this device. SmartTube also tries to report watches to your YouTube account, but YouTube may not always record them."
+                "Watch history is saved on this device. BrightTube also tries to report watches to your YouTube account, but YouTube may not always record them."
             )
         }
     }

@@ -23,7 +23,7 @@ struct TVBrowseSidebar: View {
                         .foregroundStyle(.white)
                         .frame(width: 48, height: 48)
                         .background(TVBrowseLayout.brandGradient, in: RoundedRectangle(cornerRadius: 15))
-                    if expanded { Text("SmartTube").font(.system(size: 27, weight: .bold)) }
+                    if expanded { Text("BrightTube").font(.system(size: 27, weight: .bold)) }
                 }
                 .frame(height: 72, alignment: .leading)
                 .padding(.bottom, 12)

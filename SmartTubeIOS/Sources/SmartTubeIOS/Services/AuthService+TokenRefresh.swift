@@ -6,6 +6,7 @@ extension AuthService {
     // MARK: - Token refresh
 
     func refreshAccessToken(refreshToken: String, creds: YouTubeClientCredentials) async throws {
+        let generation = sessionGeneration
         var req = URLRequest(url: Self.tokenURL)
         req.httpMethod = "POST"
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -18,6 +19,10 @@ extension AuthService {
 
         let (data, response) = try await URLSession.shared.data(for: req)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+
+        // The user signed out while this request was in flight: drop the response
+        // instead of writing a fresh token back and reviving the session.
+        guard generation == sessionGeneration else { throw CancellationError() }
 
         // Detect permanent refresh-token failures (revoked, expired, invalid credentials).
         // Google returns HTTP 400/401 with {"error":"invalid_grant"} or "invalid_client".

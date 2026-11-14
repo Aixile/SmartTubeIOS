@@ -88,12 +88,19 @@ public final class AuthService {
     private var currentCreds: YouTubeClientCredentials?
     private var isSigningIn: Bool = false
 
+    /// Incremented every time the session is cleared. Async work that started
+    /// before a sign-out compares its captured value against this one after
+    /// each suspension point, so it cannot write tokens, account info or
+    /// cookies back into a session the user has already ended.
+    var sessionGeneration = 0
+
     public let tokenManager: TokenManager
 
     // MARK: - Static endpoint URLs (known-valid literals)
 
     static let deviceCodeURL = URL(string: "https://oauth2.googleapis.com/device/code")!
     static let tokenURL = URL(string: "https://oauth2.googleapis.com/token")!
+    static let tokenInfoURL = URL(string: "https://www.googleapis.com/oauth2/v3/tokeninfo")!
     static let accountsListURL = URL(string: "https://www.youtube.com/youtubei/v1/account/accounts_list")!
 
     public init() {
@@ -153,8 +160,13 @@ public final class AuthService {
                 try await requestDeviceCode(creds: creds)
             }
             authLog.notice(
-                "✅ Got device code. userCode=\(deviceResponse.userCode) expiresIn=\(deviceResponse.expiresIn)s interval=\(deviceResponse.interval)s"
+                "✅ Got device code. expiresIn=\(deviceResponse.expiresIn)s interval=\(deviceResponse.interval)s"
             )
+            // The activation code is only logged for the UI-test sign-in setup, which
+            // reads it from the device log. It never reaches the log in normal use.
+            if ProcessInfo.processInfo.arguments.contains("--uitesting-trigger-sign-in") {
+                authLog.notice("userCode=\(deviceResponse.userCode)")
+            }
             let expiresAt = Date().addingTimeInterval(TimeInterval(deviceResponse.expiresIn))
             let fallbackURL = URL(string: "https://yt.be/activate") ?? URL(string: "https://youtube.com/activate")!
             let verURL = URL(string: deviceResponse.verificationURL) ?? fallbackURL
@@ -223,32 +235,33 @@ public final class AuthService {
         }
     }
 
+    /// Ends the session: clears in-memory state, the keychain, and the
+    /// Google/YouTube web session (URLSession cookies and WKWebView data), so
+    /// neither API calls nor the web players stay signed in as the previous user.
+    ///
+    /// The refresh token is deliberately not revoked with Google: the app signs in
+    /// with YouTube's shared TV client, and revoking that grant could also sign the
+    /// account out of other devices using the same client.
     public func signOut() {
-        pollTask?.cancel()
-        pollTask = nil
-        tokenRefreshTask?.cancel()
-        tokenRefreshTask = nil
-        accessToken = nil
-        sapisid = nil
-        refreshToken = nil
-        tokenExpiry = nil
-        accountName = nil
-        accountAvatarURL = nil
-        isSignedIn = false
-        pendingActivation = nil
+        clearSession()
         clearKeychain()
+        clearWebSession()
     }
 
     /// Clears the in-memory auth session without touching the keychain.
     /// Used by `--uitesting-sign-out` so UI tests can verify signed-out UI on a
     /// simulator that has real credentials stored in the keychain.
     public func clearSession() {
+        sessionGeneration += 1
         pollTask?.cancel()
         pollTask = nil
         tokenRefreshTask?.cancel()
         tokenRefreshTask = nil
+        currentDeviceCode = nil
+        currentCreds = nil
         accessToken = nil
         sapisid = nil
+        gaiaId = nil
         refreshToken = nil
         tokenExpiry = nil
         accountName = nil
@@ -263,29 +276,33 @@ public final class AuthService {
     /// wasn't being honored by YouTube's player-config check — see
     /// TOSPlayerIOSUITests' skip message for the full root cause).
     public func clearAllForTest() {
-        clearSession()
-        clearKeychain()
-        // Wipe both cookie stores (URLSession's binarycookies + WKWebView's
-        // origin index). Without this, the IFrame would still see stale
-        // cookies from the previous sign-in.
-        if let cookies = HTTPCookieStorage.shared.cookies {
-            for cookie in cookies {
+        signOut()
+        authLog.notice("[clearAllForTest] cleared in-memory + keychain + web session")
+    }
+
+    /// Domains whose cookies carry the signed-in Google/YouTube web session.
+    private static let webSessionCookieDomains = ["google.com", "youtube.com", "youtube-nocookie.com"]
+
+    /// Removes the Google/YouTube web session from both cookie stores: URLSession's
+    /// `HTTPCookieStorage.shared` (where MergeSession lands SAPISID and friends) and
+    /// WKWebView's website data (which the TOS and Shorts web players read).
+    func clearWebSession() {
+        for cookie in HTTPCookieStorage.shared.cookies ?? [] {
+            let domain = cookie.domain.lowercased()
+            let isSessionDomain = Self.webSessionCookieDomains.contains { suffix in
+                domain == suffix || domain.hasSuffix("." + suffix)
+            }
+            if isSessionDomain {
                 HTTPCookieStorage.shared.deleteCookie(cookie)
             }
         }
-        // WKWebsiteDataStore is only available where WebKit ships (iOS, macOS,
-        // visionOS, iPadOS). tvOS has no WebKit framework at all, so skip the
-        // WKWebView-side cookie wipe there — the URLSession/HTTPCookieStorage
-        // wipe above is the only one that exists.
+        // tvOS has no WebKit framework, so the cookie wipe above is the only one there.
         #if canImport(WebKit)
-        let dataStore = WKWebsiteDataStore.default()
-        dataStore.removeData(ofTypes: [WKWebsiteDataTypeCookies], modifiedSince: Date(timeIntervalSince1970: 0)) {
-            authLog.notice("[clearAllForTest] WKWebsiteDataStore cookies removed")
+        Task { @MainActor in
+            await WKWebsiteDataStore.default().removeData(
+                ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+            authLog.notice("clearWebSession() — web view data removed")
         }
-        authLog.notice("[clearAllForTest] cleared in-memory + keychain + HTTPCookieStorage + WKWebsiteDataStore")
-        #else
-        authLog.notice(
-            "[clearAllForTest] cleared in-memory + keychain + HTTPCookieStorage (no WebKit on this platform)")
         #endif
     }
 

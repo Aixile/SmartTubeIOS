@@ -348,7 +348,7 @@ struct MainSidebarView: View {
                     Label(section.rawValue, systemImage: section.icon)
                         .tag(section)
                 }
-                .navigationTitle("SmartTube")
+                .navigationTitle("BrightTube")
                 if auth.isSignedIn {
                     Divider()
                     HStack {

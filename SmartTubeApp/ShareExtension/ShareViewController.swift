@@ -7,26 +7,16 @@ private let shareLog = Logger(subsystem: "com.void.smarttube.app.shareextension"
 
 // MARK: - ShareViewController
 //
-// Presents a compact sheet with an "Open in SmartTube" button. The button tap
+// Presents a compact sheet with an "Open in BrightTube" button. The button tap
 // is user-initiated, which is required for `extensionContext?.open(_:)` to
 // reliably launch the containing app from a Share Extension in modern iOS —
 // programmatic (non-user-initiated) calls are not honoured when the host is a
 // third-party app such as the YouTube app.
-//
-// The video ID is also written to the shared App Group UserDefaults as a
-// fallback so `AppEntry.consumePendingVideoID()` can pick it up.
 
 final class ShareViewController: UIViewController {
 
-    private static let appGroup             = "group.com.void.smarttube"
-    private static let pendingKey           = "pendingVideoID"
-    private static let pendingWatchLaterKey = "pendingWatchLaterVideoID"
-    private static let pendingQueueKey      = "pendingQueueVideoID"
-    private static let pendingRSSFeedKey    = "pendingRSSFeedURL"
-
     // Set after successful URL extraction; nil means extraction failed or pending.
     private var deeplink: URL?
-    private var resolvedVideoID: String?
 
     // MARK: - UI
 
@@ -38,57 +28,11 @@ final class ShareViewController: UIViewController {
 
     private let openButton: UIButton = {
         var config = UIButton.Configuration.filled()
-        config.title = "Open in SmartTube"
+        config.title = "Open in BrightTube"
         config.cornerStyle = .large
         config.baseBackgroundColor = UIColor(red: 0.40, green: 0.20, blue: 0.80, alpha: 1)
         let b = UIButton(configuration: config)
         b.translatesAutoresizingMaskIntoConstraints = false
-        return b
-    }()
-
-    private let watchLaterButton: UIButton = {
-        var config = UIButton.Configuration.bordered()
-        config.title = "Add to Watch Later"
-        config.cornerStyle = .large
-        config.baseForegroundColor = UIColor(red: 0.40, green: 0.20, blue: 0.80, alpha: 1)
-        config.image = UIImage(
-            systemName: "clock.badge.plus",
-            withConfiguration: UIImage.SymbolConfiguration(scale: .small)
-        )
-        config.imagePadding = 6
-        let b = UIButton(configuration: config)
-        b.translatesAutoresizingMaskIntoConstraints = false
-        return b
-    }()
-
-    private let addToQueueButton: UIButton = {
-        var config = UIButton.Configuration.bordered()
-        config.title = "Add to Queue"
-        config.cornerStyle = .large
-        config.baseForegroundColor = UIColor(red: 0.40, green: 0.20, blue: 0.80, alpha: 1)
-        config.image = UIImage(
-            systemName: "list.bullet.indent",
-            withConfiguration: UIImage.SymbolConfiguration(scale: .small)
-        )
-        config.imagePadding = 6
-        let b = UIButton(configuration: config)
-        b.translatesAutoresizingMaskIntoConstraints = false
-        return b
-    }()
-
-    private let addToRSSButton: UIButton = {
-        var config = UIButton.Configuration.bordered()
-        config.title = "Add to RSS Feeds"
-        config.cornerStyle = .large
-        config.baseForegroundColor = UIColor(red: 0.20, green: 0.50, blue: 0.20, alpha: 1)
-        config.image = UIImage(
-            systemName: "dot.radiowaves.left.and.right",
-            withConfiguration: UIImage.SymbolConfiguration(scale: .small)
-        )
-        config.imagePadding = 6
-        let b = UIButton(configuration: config)
-        b.translatesAutoresizingMaskIntoConstraints = false
-        b.isHidden = true
         return b
     }()
 
@@ -113,7 +57,7 @@ final class ShareViewController: UIViewController {
 
     private let titleLabel: UILabel = {
         let l = UILabel()
-        l.text = "SmartTube"
+        l.text = "BrightTube"
         l.font = .systemFont(ofSize: 17, weight: .semibold)
         l.textColor = .label
         l.translatesAutoresizingMaskIntoConstraints = false
@@ -167,12 +111,9 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        preferredContentSize = CGSize(width: view.bounds.width, height: 372)
+        preferredContentSize = CGSize(width: view.bounds.width, height: 248)
 
         buttonStack.addArrangedSubview(openButton)
-        buttonStack.addArrangedSubview(watchLaterButton)
-        buttonStack.addArrangedSubview(addToQueueButton)
-        buttonStack.addArrangedSubview(addToRSSButton)
 
         view.addSubview(titleLabel)
         view.addSubview(closeButton)
@@ -215,12 +156,9 @@ final class ShareViewController: UIViewController {
             buttonStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             buttonStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
             openButton.heightAnchor.constraint(equalToConstant: 50),
-            watchLaterButton.heightAnchor.constraint(equalToConstant: 50),
-            addToQueueButton.heightAnchor.constraint(equalToConstant: 50),
-            addToRSSButton.heightAnchor.constraint(equalToConstant: 50),
 
             // Log section divider
-            logDivider.topAnchor.constraint(equalTo: headerDivider.bottomAnchor, constant: 220),
+            logDivider.topAnchor.constraint(equalTo: headerDivider.bottomAnchor, constant: 96),
             logDivider.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             logDivider.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             logDivider.heightAnchor.constraint(equalToConstant: dividerH),
@@ -234,9 +172,6 @@ final class ShareViewController: UIViewController {
 
         spinner.startAnimating()
         openButton.addTarget(self, action: #selector(openButtonTapped), for: .touchUpInside)
-        watchLaterButton.addTarget(self, action: #selector(watchLaterButtonTapped), for: .touchUpInside)
-        addToQueueButton.addTarget(self, action: #selector(addToQueueButtonTapped), for: .touchUpInside)
-        addToRSSButton.addTarget(self, action: #selector(addToRSSButtonTapped), for: .touchUpInside)
         closeButton.addTarget(self, action: #selector(closeButtonTapped), for: .touchUpInside)
     }
 
@@ -260,46 +195,6 @@ final class ShareViewController: UIViewController {
         logLines.append(message)
         if logLines.count > 6 { logLines.removeFirst() }
         logLabel.text = logLines.joined(separator: "\n")
-    }
-
-    // MARK: - Watch Later
-
-    @objc private func watchLaterButtonTapped() {
-        guard let videoID = resolvedVideoID else {
-            logEntry("⚠️ no video ID — cannot queue")
-            return
-        }
-        if let defaults = UserDefaults(suiteName: Self.appGroup) {
-            defaults.set(videoID, forKey: Self.pendingWatchLaterKey)
-            defaults.synchronize()
-            logEntry("✅ Queued for Watch Later")
-            watchLaterButton.isEnabled = false
-            var cfg = watchLaterButton.configuration
-            cfg?.title = "Added to Watch Later"
-            watchLaterButton.configuration = cfg
-        } else {
-            logEntry("❌ Could not write to shared storage")
-        }
-    }
-
-    // MARK: - Add to Queue
-
-    @objc private func addToQueueButtonTapped() {
-        guard let videoID = resolvedVideoID else {
-            logEntry("⚠️ no video ID — cannot add to queue")
-            return
-        }
-        if let defaults = UserDefaults(suiteName: Self.appGroup) {
-            defaults.set(videoID, forKey: Self.pendingQueueKey)
-            defaults.synchronize()
-            logEntry("✅ Added to Queue")
-            addToQueueButton.isEnabled = false
-            var cfg = addToQueueButton.configuration
-            cfg?.title = "Added to Queue"
-            addToQueueButton.configuration = cfg
-        } else {
-            logEntry("❌ Could not write to shared storage")
-        }
     }
 
     // MARK: - User action
@@ -355,8 +250,8 @@ final class ShareViewController: UIViewController {
         }
 
         logEntry("❌ No UIApplication in chain (depth \(depth))")
-        logEntry("App Group written — open SmartTube manually")
-        shareLog.error("no UIApplication found after \(depth) hops — App Group fallback")
+        logEntry("Could not open BrightTube — open it manually")
+        shareLog.error("no UIApplication found after \(depth) hops")
         extensionContext?.completeRequest(returningItems: nil)
     }
 
@@ -372,11 +267,6 @@ final class ShareViewController: UIViewController {
         shareLog.notice("inputItems count: \(items.count, privacy: .public)")
 
         guard let (videoID, _) = await resolveVideoID(from: items) else {
-            // Not a video URL — check if it's a YouTube RSS feed URL.
-            if let rssURL = await resolveRSSFeedURL(from: items) {
-                showRSSFeedUI(url: rssURL)
-                return
-            }
             shareLog.error("No YouTube URL found")
             spinner.stopAnimating()
             spinner.isHidden = true
@@ -388,17 +278,6 @@ final class ShareViewController: UIViewController {
         }
 
         shareLog.notice("videoID: \(videoID, privacy: .public)")
-        resolvedVideoID = videoID
-
-        // Write to App Group (reliable data-transfer fallback)
-        if let defaults = UserDefaults(suiteName: Self.appGroup) {
-            defaults.set(videoID, forKey: Self.pendingKey)
-            defaults.synchronize()
-            shareLog.notice("wrote to App Group")
-        } else {
-            shareLog.error("FAILED to open App Group \(Self.appGroup, privacy: .public)")
-        }
-
         guard let link = URL(string: "smarttube://video/\(videoID)") else {
             shareLog.error("failed to build deeplink — cancelling")
             cancel(); return
@@ -406,70 +285,11 @@ final class ShareViewController: UIViewController {
 
         deeplink = link
 
-        // Show both action buttons — user tap required for extensionContext.open
+        // Show the action button — user tap required for extensionContext.open
         spinner.stopAnimating()
         spinner.isHidden = true
         statusLabel.isHidden = true
         buttonStack.isHidden = false
-    }
-
-    // MARK: - RSS Feed detection
-
-    /// Returns the first YouTube RSS feed URL found in the extension items, or nil.
-    private func resolveRSSFeedURL(from items: [NSExtensionItem]) async -> URL? {
-        for item in items {
-            for provider in item.attachments ?? [] {
-                guard let url = await loadURL(from: provider, index: 0) else { continue }
-                if RSSFeedInfo.isYouTubeRSSFeed(url) { return url }
-                // Also accept channel page URLs: https://www.youtube.com/channel/CHANNEL_ID
-                if url.host == "www.youtube.com",
-                   url.pathComponents.count >= 3,
-                   url.pathComponents[1] == "channel",
-                   let channelId = url.pathComponents.dropFirst(2).first,
-                   !channelId.isEmpty,
-                   let rssURL = RSSFeedInfo.feedURL(for: channelId) {
-                    return rssURL
-                }
-            }
-        }
-        return nil
-    }
-
-    @MainActor
-    private func showRSSFeedUI(url: URL) {
-        spinner.stopAnimating()
-        spinner.isHidden = true
-        statusLabel.isHidden = true
-        // Show only the RSS button; hide video-specific buttons.
-        openButton.isHidden = true
-        watchLaterButton.isHidden = true
-        addToQueueButton.isHidden = true
-        addToRSSButton.isHidden = false
-        // Store URL in deeplink for reuse in button handler.
-        deeplink = url
-        buttonStack.isHidden = false
-        logEntry("RSS feed detected — tap to subscribe")
-        shareLog.notice("RSS feed URL: \(url.absoluteString, privacy: .public)")
-    }
-
-    // MARK: - Add to RSS Feeds
-
-    @objc private func addToRSSButtonTapped() {
-        guard let feedURL = deeplink else {
-            logEntry("⚠️ no feed URL")
-            return
-        }
-        if let defaults = UserDefaults(suiteName: Self.appGroup) {
-            defaults.set(feedURL.absoluteString, forKey: Self.pendingRSSFeedKey)
-            defaults.synchronize()
-            logEntry("✅ Queued for RSS Feeds")
-            addToRSSButton.isEnabled = false
-            var cfg = addToRSSButton.configuration
-            cfg?.title = "Added to RSS Feeds"
-            addToRSSButton.configuration = cfg
-        } else {
-            logEntry("❌ Could not write to shared storage")
-        }
     }
 
     // MARK: - URL resolution

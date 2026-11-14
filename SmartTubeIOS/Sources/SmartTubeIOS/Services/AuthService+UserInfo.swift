@@ -7,6 +7,7 @@ extension AuthService {
 
     func fetchUserInfo() async throws {
         authLog.notice("fetchUserInfo() — calling validAccessToken()")
+        let generation = sessionGeneration
         let token = try await validAccessToken()
         authLog.notice("fetchUserInfo() — token len=\(token.count), calling InnerTube accounts_list API")
         // Android methodology: POST to www.youtube.com/youtubei/v1/account/accounts_list
@@ -34,10 +35,9 @@ extension AuthService {
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: req)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
-        authLog.notice("fetchUserInfo() — HTTP \(statusCode)")
-        if let bodyStr = String(data: data, encoding: .utf8) {
-            authLog.notice("fetchUserInfo() — response: \(String(bodyStr.prefix(600)))")
-        }
+        authLog.notice("fetchUserInfo() — HTTP \(statusCode), \(data.count) bytes")
+        // Signed out while the request was in flight — do not restore account info.
+        guard generation == sessionGeneration else { return }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             authLog.error("fetchUserInfo() — JSON parse failed")
             return
@@ -52,14 +52,13 @@ extension AuthService {
                 (nameDict["runs"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined()
                 ?? nameDict["simpleText"] as? String
         }
-        authLog.notice("fetchUserInfo() — accountName=\(self.accountName ?? "nil")")
+        authLog.notice("fetchUserInfo() — accountName \(self.accountName == nil ? "missing" : "found")")
         if let photoDict = item["accountPhoto"] as? [String: Any],
             let thumbnails = photoDict["thumbnails"] as? [[String: Any]],
             let last = thumbnails.last,
             let urlStr = last["url"] as? String
         {
             accountAvatarURL = URL(string: urlStr.hasPrefix("//") ? "https:\(urlStr)" : urlStr)
-            authLog.notice("fetchUserInfo() — avatarURL=\(urlStr)")
         }
         saveToKeychain()
     }

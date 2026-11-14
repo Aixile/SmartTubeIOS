@@ -1,0 +1,30 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleDisplayName" : {
+      "comment" : "Name shown under the app icon on the Apple TV Home Screen.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BrightTube"
+          }
+        }
+      }
+    },
+    "CFBundleName" : {
+      "comment" : "Short bundle name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BrightTube"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

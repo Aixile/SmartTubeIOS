@@ -26,20 +26,6 @@ struct AppEntry: App {
     /// Shared download service for video cards. See SmartTubeIOS/RootView.swift.
     @State private var cardDownloadService: VideoDownloadService
     @Environment(\.scenePhase) private var scenePhase
-    #if os(iOS)
-    @State private var watchLaterAlert: WatchLaterAlert?
-    private struct WatchLaterAlert: Identifiable {
-        let id = UUID()
-        let title: String
-        let message: String
-    }
-    #endif
-
-    private static let appGroup = "group.com.void.smarttube"
-    private static let pendingKey = "pendingVideoID"
-    private static let pendingWatchLaterKey = "pendingWatchLaterVideoID"
-    private static let pendingQueueKey = "pendingQueueVideoID"
-    private static let pendingRSSFeedKey = "pendingRSSFeedURL"
 
     init() {
         let settingsStore = SettingsStore()
@@ -168,7 +154,7 @@ struct AppEntry: App {
                 .frame(minWidth: 480)
         }
         #elseif os(tvOS)
-        // tvOS: no Share Extension, no Settings scene, no App Group pending video.
+        // tvOS: no Share Extension and no Settings scene.
         // The device-code + QR sign-in flow works natively on Apple TV.
         WindowGroup {
             RootView()
@@ -250,7 +236,6 @@ struct AppEntry: App {
                     .onOpenURL { url in handleOpenURL(url) }
                     .onChange(of: scenePhase, initial: true) { _, phase in
                         if phase == .active {
-                            consumePendingVideoID()
                             consumePendingVideoFromLaunchArgs()
                             consumeDeepLinkFromLaunchArgs()
                             consumeChannelDeepLinkFromLaunchArgs()
@@ -258,10 +243,7 @@ struct AppEntry: App {
                             consumeBotGuardProbeFromLaunchArgs()
                             authService.handleForeground()
                             browseViewModel.refreshIfStale()
-                            consumePendingRSSFeedURL()
                             #if os(iOS)
-                            consumePendingWatchLaterID()
-                            consumePendingQueueVideoID()
                             if playerStateStore.presentation == .miniPlayer {
                                 playerStateStore.vm.handleForeground()
                             }
@@ -279,15 +261,6 @@ struct AppEntry: App {
                         enableShortsIfNeeded()
                         signOutIfNeeded()
                     }
-                    #if os(iOS)
-                .alert(item: $watchLaterAlert) { item in
-                    Alert(
-                        title: Text(item.title),
-                        message: Text(item.message),
-                        dismissButton: .default(Text("OK"))
-                    )
-                }
-                #endif
             }
         }
         #endif
@@ -307,103 +280,6 @@ struct AppEntry: App {
         // the player opens, before the API call returns the real title.
         let isUITesting = ProcessInfo.processInfo.arguments.contains("--uitesting")
         browseViewModel.deepLinkedVideo = Video(id: videoID, title: isUITesting ? videoID : "", channelTitle: "")
-
-        // Clear the App Group pending key so consumePendingVideoID() does not replay
-        // this video on the next cold start. When the app is already active, scenePhase
-        // never transitions to .active, so the onChange handler never fires —
-        // handleOpenURL is the only thing that runs, and it must clean up the key itself.
-        if let defaults = UserDefaults(suiteName: Self.appGroup) {
-            defaults.removeObject(forKey: Self.pendingKey)
-            defaults.synchronize()
-        }
-    }
-
-    // MARK: - App Group pending video (from Share Extension)
-
-    @MainActor
-    private func consumePendingVideoID() {
-        guard let defaults = UserDefaults(suiteName: Self.appGroup),
-            let videoID = defaults.string(forKey: Self.pendingKey),
-            !videoID.isEmpty
-        else { return }
-
-        defaults.removeObject(forKey: Self.pendingKey)
-        defaults.synchronize()
-        browseViewModel.deepLinkedVideo = Video(id: videoID, title: "", channelTitle: "")
-    }
-
-    // MARK: - App Group Watch Later queue (from Share Extension)
-
-    #if os(iOS)
-    @MainActor
-    private func consumePendingWatchLaterID() {
-        guard let defaults = UserDefaults(suiteName: Self.appGroup),
-            let videoID = defaults.string(forKey: Self.pendingWatchLaterKey),
-            !videoID.isEmpty
-        else { return }
-
-        defaults.removeObject(forKey: Self.pendingWatchLaterKey)
-        defaults.synchronize()
-        let token = authService.accessToken
-        guard token != nil else {
-            watchLaterAlert = WatchLaterAlert(
-                title: "Sign In Required",
-                message: "Please sign in to save videos to Watch Later."
-            )
-            return
-        }
-        Task {
-            // On cold start the authService onChange Task that calls api.setAuthToken
-            // may not have run yet. Set the token explicitly here so the API call
-            // always has credentials regardless of Task scheduling order.
-            await api.setAuthToken(token)
-            do {
-                try await api.addToWatchLater(videoId: videoID)
-                watchLaterAlert = WatchLaterAlert(
-                    title: "Saved to Watch Later",
-                    message: "The video was added to your Watch Later playlist."
-                )
-            } catch {
-                watchLaterAlert = WatchLaterAlert(
-                    title: "Could Not Save",
-                    message: error.localizedDescription
-                )
-            }
-        }
-    }
-
-    @MainActor
-    private func consumePendingQueueVideoID() {
-        guard let defaults = UserDefaults(suiteName: Self.appGroup),
-            let videoID = defaults.string(forKey: Self.pendingQueueKey),
-            !videoID.isEmpty
-        else { return }
-
-        defaults.removeObject(forKey: Self.pendingQueueKey)
-        defaults.synchronize()
-        Task {
-            await CurrentQueueStore.shared.append(Video(id: videoID, title: "", channelTitle: ""))
-        }
-    }
-    #endif
-
-    // MARK: - App Group pending RSS feed (from Share Extension)
-
-    @MainActor
-    private func consumePendingRSSFeedURL() {
-        guard let defaults = UserDefaults(suiteName: Self.appGroup),
-            let urlString = defaults.string(forKey: Self.pendingRSSFeedKey),
-            !urlString.isEmpty,
-            let feedURL = URL(string: urlString)
-        else { return }
-
-        defaults.removeObject(forKey: Self.pendingRSSFeedKey)
-        defaults.synchronize()
-        Task {
-            let title = RSSFeedInfo.channelId(from: feedURL).map { "Channel \($0)" } ?? "RSS Feed"
-            let feed = RSSFeedInfo(title: title, feedURL: feedURL)
-            await RSSFeedStore.shared.addFeed(feed)
-        }
     }
 
     /// Handles `--uitesting-deeplink-video=<id>` launch argument.
@@ -485,11 +361,8 @@ struct AppEntry: App {
 
     /// Handles `--uitesting-pending-video=<id>` launch argument.
     ///
-    /// Simulates the App Group path: `consumePendingVideoID()` reads `pendingVideoID`
-    /// from `UserDefaults(suiteName: appGroup)` after the Share Extension writes it.
-    /// In XCUITest the test process cannot write to a shared app group container, so
-    /// this launch argument exercises the same `browseViewModel.deepLinkedVideo` code
-    /// path without touching UserDefaults at all. Fires only once per launch.
+    /// Opens the player for the given video through `browseViewModel.deepLinkedVideo`
+    /// without going through a URL open. Fires only once per launch.
     @MainActor
     private func consumePendingVideoFromLaunchArgs() {
         guard !pendingVideoArgConsumed else { return }

@@ -16,9 +16,9 @@ import SmartTubeIOSCore
 /// existing `smarttube://video/<id>` deep link, which ``AppEntry.handleOpenURL``
 /// already handles — no new playback wiring required.
 struct OpenYouTubeVideoIntent: AppIntent {
-    static let title: LocalizedStringResource = "Open YouTube Video in SmartTube"
+    static let title: LocalizedStringResource = "Open YouTube Video in BrightTube"
     static let description = IntentDescription(
-        "Opens a YouTube video or Short URL directly in SmartTube."
+        "Opens a YouTube video or Short URL directly in BrightTube."
     )
     static let openAppWhenRun: Bool = true
 
@@ -51,7 +51,7 @@ struct SmartTubeShortcuts: AppShortcutsProvider {
                 "Watch on \(.applicationName)",
                 "Play in \(.applicationName)",
             ],
-            shortTitle: "Open in SmartTube",
+            shortTitle: "Open in BrightTube",
             systemImageName: "play.rectangle"
         )
     }
@@ -65,7 +65,7 @@ enum SmartTubeIntentError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidURL: "Could not build a SmartTube deep link."
+        case .invalidURL: "Could not build a BrightTube deep link."
         case .notYouTubeURL: "The URL doesn't appear to be a YouTube video link."
         }
     }

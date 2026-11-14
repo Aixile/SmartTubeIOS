@@ -1,13 +1,13 @@
-# SmartTube
+<img src="branding/brighttube-icon.svg" width="96" alt="BrightTube icon"/>
+
+# BrightTube
 
 A native Swift/SwiftUI YouTube client for **iPhone**, **iPad**, **macOS**, and **Apple TV**.  
 Zero ads. SponsorBlock auto-skip. DeArrow community titles. Google sign-in. Up to 8K.
 
-[![iOS 17+](https://img.shields.io/badge/iOS-17%2B-black?logo=apple)](https://apps.apple.com/us/app/smart-tube-bdp/id6761388918) [![tvOS 17+](https://img.shields.io/badge/tvOS-17%2B-black?logo=apple)](https://apps.apple.com/us/app/smart-tube-bdp/id6761388918) [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)](https://apps.apple.com/us/app/smart-tube-bdp/id6761388918) [![Swift 6.0](https://img.shields.io/badge/Swift-6.0-orange?logo=swift)](https://swift.org) [![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/milikadelic)
+![iOS 17+](https://img.shields.io/badge/iOS-17%2B-black?logo=apple) ![tvOS 17+](https://img.shields.io/badge/tvOS-17%2B-black?logo=apple) ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple) [![Swift 6.0](https://img.shields.io/badge/Swift-6.0-orange?logo=swift)](https://swift.org)
 
-[![Download on the App Store](https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg)](https://apps.apple.com/us/app/smart-tube-bdp/id6761388918)
-
-Inspired by the original [SmartTube Android app](https://github.com/yuliskov/SmartTube).
+BrightTube started as a fork of [SmartTubeIOS](https://github.com/milika/SmartTubeIOS) and has since diverged substantially. Both are inspired by the original [SmartTube Android app](https://github.com/yuliskov/SmartTube).
 
 ---
 
@@ -46,7 +46,6 @@ Inspired by the original [SmartTube Android app](https://github.com/yuliskov/Sma
 - Home, Subscriptions, Shorts, History, Search, Playlists, Library
 - Local subscriptions — follow channels without a Google account
 - RSS channel feeds with background refresh and deduplication
-- iCloud sync for subscriptions, watch state, queue, and RSS feeds
 - Video publish date shown in search results and feed cards
 
 ### Ad & Sponsor Blocking
@@ -56,8 +55,8 @@ Inspired by the original [SmartTube Android app](https://github.com/yuliskov/Sma
 
 ### Integrations
 - Google OAuth sign-in (YouTube TV device-code flow)
-- Safari Web Extension — auto-redirects YouTube, Shorts, and Music links to SmartTube
-- Share Extension — share YouTube links from any app directly into SmartTube
+- Safari Web Extension — auto-redirects YouTube, Shorts, and Music links to BrightTube
+- Share Extension — open YouTube links from any app directly in BrightTube
 - Video downloads with live-activity progress; Downloads screen in Library
 - WatchTime reporting and Like / Dislike support
 - VPN / IP-block detection with a clear, non-retrying error banner
@@ -71,6 +70,8 @@ Inspired by the original [SmartTube Android app](https://github.com/yuliskov/Sma
 ---
 
 ## Project Structure
+
+The app is named BrightTube; folder, target and scheme names still use the original `SmartTube` name.
 
 ```
 SmartTubeIOS/          Swift Package — core library (models, InnerTube API, SponsorBlock, views)
@@ -95,7 +96,7 @@ SmartTube.xcworkspace/ Xcode workspace (references both above)
 ## Getting Started
 
 ```bash
-git clone https://github.com/milika/SmartTubeIOS
+git clone https://github.com/Aixile/SmartTubeIOS
 cd SmartTubeIOS
 open SmartTube.xcworkspace
 ```
@@ -123,9 +124,10 @@ See [CHANGELOG.md](CHANGELOG.md) for a full version history.
 
 ---
 
-## Support
+## Credits
 
-If SmartTube is useful to you and you'd like to support its development, there's a [Ko-fi](https://ko-fi.com/milikadelic).
+- [SmartTubeIOS](https://github.com/milika/SmartTubeIOS) — the original project this app was forked from.
+- [SmartTube](https://github.com/yuliskov/SmartTube) — the Android app that inspired both.
 
 ---
 
