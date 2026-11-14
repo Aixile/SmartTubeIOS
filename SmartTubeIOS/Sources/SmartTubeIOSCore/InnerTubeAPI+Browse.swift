@@ -411,8 +411,18 @@ extension InnerTubeAPI {
     }
 
     public func fetchNews() async throws -> VideoGroup {
-        // FEnews is not a valid InnerTube browse ID — use search directly.
-        return try await search(query: "news today")
+        let rows = try await fetchNewsRows()
+        return VideoGroup(title: "News", videos: rows.flatMap(\.videos), nextPageToken: rows.last?.nextPageToken)
+    }
+
+    /// The News destination advertised by YouTube's TV guide. It returns regional
+    /// editorial shelves (live news, world news, top stories), rather than search.
+    public func fetchNewsRows(continuationToken: String? = nil) async throws -> [VideoGroup] {
+        var body = makeBody(client: tvClientContext, continuationToken: continuationToken)
+        if continuationToken == nil { body["browseId"] = "FEtopics_news" }
+        let data = try await postTVCategory(endpoint: "browse", body: body)
+        updateVisitorData(from: data)
+        return parseVideoGroupRows(from: data)
     }
 
     public func fetchLive() async throws -> VideoGroup {

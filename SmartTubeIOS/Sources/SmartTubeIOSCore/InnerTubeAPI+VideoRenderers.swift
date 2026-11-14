@@ -21,7 +21,7 @@ extension InnerTubeAPI {
 
     // MARK: - Multi-shelf home row parser
 
-    /// Walks the JSON looking for `richShelfRenderer` sections (YouTube home feed).
+    /// Preserves TV `shelfRenderer` and WEB `richShelfRenderer` sections as named rows.
     /// Each shelf becomes a VideoGroup with layout == .row.
     /// If no shelves are found, falls back to the flat parser.
     func parseVideoGroupRows(from json: [String: Any]) -> [VideoGroup] {
@@ -97,6 +97,26 @@ extension InnerTubeAPI {
                 return
             }
             if let dict = obj as? [String: Any] {
+                if dict.keys.contains(where: { adRendererKeys.contains($0) }) { return }
+                if let shelf = dict["shelfRenderer"] as? [String: Any] {
+                    // TVHTML5 shelves use tileRenderer cards and a nested header,
+                    // unlike WEB's richShelfRenderer. Preserve the server's rows.
+                    let header = (shelf["headerRenderer"] as? [String: Any])?["shelfHeaderRenderer"] as? [String: Any]
+                    let lockup = (header?["avatarLockup"] as? [String: Any])?["avatarLockupRenderer"] as? [String: Any]
+                    let title =
+                        (shelf["title"] as? [String: Any]).flatMap { extractText($0) }
+                        ?? (lockup?["title"] as? [String: Any]).flatMap { extractText($0) }
+                    if let content = shelf["content"],
+                        var group = try? parseVideoGroup(from: ["contents": content], title: title),
+                        !group.videos.isEmpty
+                    {
+                        group.layout = .row
+                        // A shelf's continuation pages that shelf, not the Home feed.
+                        group.nextPageToken = nil
+                        rows.append(group)
+                    }
+                    return
+                }
                 if let shelf = dict["richShelfRenderer"] as? [String: Any] {
                     let title = (shelf["title"] as? [String: Any]).flatMap { extractText($0) }
                     let videos = walkShelfContents(shelf["contents"] as Any)
@@ -506,30 +526,42 @@ extension InnerTubeAPI {
             ?? reelWatchEndpoint?["playlistSetVideoId"] as? String
             ?? Self.findPlaylistEntryToken(in: tile)
 
-        // title: metadata.tileMetadataRenderer.title — Android: TileItem.getTitle()
         let tileMetadata = (tile["metadata"] as? [String: Any])?["tileMetadataRenderer"] as? [String: Any]
-        let title = (tileMetadata?["title"] as? [String: Any]).flatMap { extractText($0) } ?? ""
-
-        // channelTitle: first line of tileMetadataRenderer.lines[0].lineRenderer.items[0].lineItemRenderer.text
-        // Android TileItem.getUserName() = null, but we attempt best-effort extraction from lines
-        let channelTitle: String = {
-            guard let lines = tileMetadata?["lines"] as? [[String: Any]],
-                let firstLine = lines.first,
-                let lineRenderer = firstLine["lineRenderer"] as? [String: Any],
-                let items = lineRenderer["items"] as? [[String: Any]],
-                let firstItem = items.first,
-                let lineItemRenderer = firstItem["lineItemRenderer"] as? [String: Any],
-                let text = lineItemRenderer["text"] as? [String: Any]
-            else { return "" }
-            return extractText(text) ?? ""
-        }()
+        let browseEndpoint = onSelectCommand?["browseEndpoint"] as? [String: Any]
+        let pageAnimation = browseEndpoint?["pageAnimation"] as? [String: Any]
+        let preloadPage = pageAnimation?["preloadPageConfig"] as? [String: Any]
+        let isShowEpisode = preloadPage?["ghostState"] as? String == "GHOST_STATE_EPISODIC_SHOW_PAGE"
+        let metadataLines: [[String]] = (tileMetadata?["lines"] as? [[String: Any]] ?? []).map { line in
+            let items = (line["lineRenderer"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
+            return items.compactMap { item in
+                ((item["lineItemRenderer"] as? [String: Any])?["text"] as? [String: Any])
+                    .flatMap { extractText($0) }?.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        // Show cards use the collection name as their heading, followed by the
+        // episode title and then its creator. Regular cards start with the creator.
+        let heading = (tileMetadata?["title"] as? [String: Any]).flatMap { extractText($0) } ?? ""
+        let title = isShowEpisode ? (metadataLines.first?.first ?? heading) : heading
+        let authorLine = isShowEpisode ? metadataLines.dropFirst().first : metadataLines.first
+        let channelTitle = authorLine?.first ?? ""
 
         // channelId: watchEndpoint.channelId (primary) or onSelectCommand.browseEndpoint.browseId (secondary)
         // Fallback: extract @handle from onLongPressCommand.showMenuCommand.subtitle.simpleText
         // TV client subtitle format: "ChannelName • @handle" — YouTube browse API accepts @handle as browseId.
         let channelId: String? = {
             if let id = watchEndpoint?["channelId"] as? String { return id }
-            if let id = (onSelectCommand?["browseEndpoint"] as? [String: Any])?["browseId"] as? String { return id }
+            if let id = browseEndpoint?["browseId"] as? String, id.hasPrefix("UC") { return id }
+            let menu = (tile["onLongPressCommand"] as? [String: Any])?["showMenuCommand"] as? [String: Any]
+            let menuRenderer = (menu?["menu"] as? [String: Any])?["menuRenderer"] as? [String: Any]
+            for item in menuRenderer?["items"] as? [[String: Any]] ?? [] {
+                let navigation =
+                    (item["menuNavigationItemRenderer"] as? [String: Any])?["navigationEndpoint"] as? [String: Any]
+                if let id = (navigation?["browseEndpoint"] as? [String: Any])?["browseId"] as? String,
+                    id.hasPrefix("UC")
+                {
+                    return id
+                }
+            }
             guard let showMenu = (tile["onLongPressCommand"] as? [String: Any])?["showMenuCommand"] as? [String: Any],
                 let subtitleText = (showMenu["subtitle"] as? [String: Any])?["simpleText"] as? String,
                 let atIndex = subtitleText.firstIndex(of: "@")
@@ -661,6 +693,9 @@ extension InnerTubeAPI {
             thumbnailURL: thumbURL,
             duration: duration,
             viewCount: {
+                // Show cards omit statistics; their second line is the creator,
+                // whose name may contain digits that must not become a view count.
+                guard !isShowEpisode else { return nil }
                 // BUG-011 fix: extract viewCount from tileMetadata lines instead of hardcoding nil.
                 // The second line (index 1) typically contains "N views" or compact "1.2K views".
                 guard let lines = tileMetadata?["lines"] as? [[String: Any]] else { return nil }

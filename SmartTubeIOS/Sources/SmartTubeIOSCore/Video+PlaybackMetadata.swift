@@ -16,6 +16,14 @@ extension Video {
         return result
     }
 
+    /// Browse titles may be localized or customized; retain them while resolving
+    /// sparse show tiles against the authoritative video's creator and statistics.
+    public func mergingBrowseMetadata(_ playerVideo: Video?) -> Video {
+        var result = mergingPlaybackMetadata(playerVideo)
+        result.title = title
+        return result
+    }
+
     public var publicationLabel: String? {
         if let raw = publishedDateText, let date = Self.parsePublicationDate(raw) {
             var style = Date.FormatStyle(date: .abbreviated, time: .omitted)

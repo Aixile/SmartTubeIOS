@@ -70,6 +70,26 @@ struct ChannelVideoFilterTests {
         #expect(ids(filter) == ["regular", "member", "short", "live", "upcoming"])
     }
 
+    @Test("Archives exclude current streams and upcoming events and never match the uploads feed")
+    func archives() {
+        var filter = ChannelVideoFilter()
+        filter.kind = .archives
+        #expect(filter.kind.source == .streams)
+        #expect(filter.apply(to: videos, hideShorts: false, watchedThreshold: 0.9).isEmpty)
+        let streams = [
+            Video(id: "archive", title: "Past stream", channelTitle: "Creator", duration: 3600),
+            Video(id: "live", title: "Current stream", channelTitle: "Creator", isLive: true),
+            Video(id: "upcoming", title: "Next stream", channelTitle: "Creator", isUpcoming: true),
+        ]
+        #expect(
+            filter.apply(to: streams, hideShorts: false, watchedThreshold: 0.9, source: .streams).map(\.id)
+                == ["archive"])
+        filter.kind = .live
+        #expect(
+            filter.apply(to: streams, hideShorts: false, watchedThreshold: 0.9, source: .streams).map(\.id)
+                == ["live", "upcoming"])
+    }
+
     @Test("Duration boundaries do not overlap and unknown durations do not falsely match")
     func durations() {
         #expect(ChannelVideoFilter.Duration.short.includes(239))
@@ -191,7 +211,7 @@ private actor ChannelPagesFake: ChannelBrowsingAPI {
 
     init(suspendPage: Bool = false) { self.suspendPage = suspendPage }
 
-    func fetchChannel(channelId: String) -> (channel: Channel, videos: VideoGroup) {
+    func fetchChannel(channelId: String, source: ChannelVideoSource) -> (channel: Channel, videos: VideoGroup) {
         (
             Channel(id: channelId, title: channelId),
             VideoGroup(
@@ -228,11 +248,32 @@ private actor ChannelPagesFake: ChannelBrowsingAPI {
     }
 
     func calls() -> Int { pageCalls }
+
+    func fetchChannelStreams(channelId: String, continuationToken: String?) async -> VideoGroup {
+        await fetchChannelVideos(channelId: channelId, continuationToken: continuationToken)
+    }
 }
 
 @Suite("Channel pagination")
 @MainActor
 struct ChannelPaginationTests {
+    @Test("Switching to streams rejects an in-flight uploads continuation from the same channel")
+    func staleUploadsPage() async {
+        let api = ChannelPagesFake(suspendPage: true)
+        let model = ChannelViewModel(api: api)
+        model.load(channelId: "same-channel")
+        await model.waitForCurrentRequest()
+        let oldRequest = model.loadMore()
+        await api.waitForPage()
+        model.load(channelId: "same-channel", source: .streams)
+        await model.waitForCurrentRequest()
+        await api.finishPage()
+        await oldRequest?.value
+        #expect(model.source == .streams)
+        #expect(model.videos.map(\.id) == ["same-channel"])
+        #expect(!model.isLoading)
+    }
+
     @Test("Repeated load triggers fetch one page, deduplicate videos and stop repeated tokens")
     func pagination() async {
         let api = ChannelPagesFake()

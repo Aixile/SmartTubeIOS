@@ -49,6 +49,9 @@ public struct VideoCardView: View {
     #endif
     #if os(tvOS)
     @FocusState private var isFocused: Bool
+    @State private var playerMetadata: Video?
+
+    private var tvMetadataVideo: Video { video.mergingBrowseMetadata(playerMetadata) }
     #endif
 
     private var effectiveProgress: Double? {
@@ -79,7 +82,11 @@ public struct VideoCardView: View {
             if compact {
                 compactLayout
             } else {
+                #if os(tvOS)
+                tvGridLayout
+                #else
                 gridLayout
+                #endif
             }
         }
         .task {
@@ -150,6 +157,19 @@ public struct VideoCardView: View {
             #endif
             #endif
         }
+        #if os(tvOS)
+        .task(id: video.id) {
+            playerMetadata = nil
+            guard
+                video.viewCount == nil || (!video.isLive && !video.isUpcoming && video.publicationLabel == nil)
+                    || video.channelTitle.isEmpty
+            else { return }
+            let task = await VideoPreloadCache.shared.getOrFetchVideoMetadata(videoId: video.id)
+            let metadata = await task.value
+            guard !Task.isCancelled else { return }
+            playerMetadata = metadata
+        }
+        #endif
         .contextMenu {
             #if !os(tvOS)
             if let shareURL = video.shareURL {
@@ -367,8 +387,13 @@ public struct VideoCardView: View {
                 }
                 #endif
             }
-            .shadow(color: isFocused ? .white.opacity(0.9) : .clear, radius: 18, x: 0, y: 0)
-            .scaleEffect(isFocused ? 1.08 : 1.0)
+            .focusEffectDisabled()
+            .overlay {
+                RoundedRectangle(cornerRadius: TVBrowseLayout.cornerRadius)
+                    .strokeBorder(isFocused ? Color.white : .clear, lineWidth: 3)
+            }
+            .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 16, y: 8)
+            .scaleEffect(isFocused ? TVBrowseLayout.focusScale : 1.0)
             .zIndex(isFocused ? 1 : 0)
             .animation(.easeInOut(duration: 0.15), value: isFocused)
             .alert(item: $watchLaterAlert) { item in
@@ -412,6 +437,78 @@ public struct VideoCardView: View {
     }
 
     // MARK: Grid layout (default)
+
+    #if os(tvOS)
+    private var tvGridLayout: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear
+                .aspectRatio(TVBrowseLayout.thumbnailAspectRatio, contentMode: .fit)
+                .overlay(thumbnailView.clipped())
+                .clipped()
+                .overlay(alignment: .bottom) {
+                    if let progress = effectiveProgress, progress > 0 { watchProgressBar(progress) }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if !video.formattedDuration.isEmpty { durationBadge(video.formattedDuration) }
+                }
+                .overlay(alignment: .topLeading) {
+                    if video.isLive { liveBadge }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if WatchLaterMembershipStore.shared.contains(video.id) { watchLaterSavedBadge }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: TVBrowseLayout.cornerRadius))
+            VStack(alignment: .leading, spacing: 9) {
+                VideoMembershipBadge(video: video)
+                VideoTitleText(video: video)
+                    .font(.system(size: 28, weight: .semibold))
+                    .lineLimit(2, reservesSpace: true)
+                    .accessibilityIdentifier(AccessibilityID.VideoCard.title)
+                Text(tvMetadataVideo.channelTitle)
+                    .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+                    .accessibilityIdentifier(AccessibilityID.VideoCard.channel)
+                tvBrowsingMetadata
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 16)
+            .padding(.bottom, 14)
+            // Reserve a metadata region independently of the thumbnail and the
+            // horizontal shelf's height. Long titles must not squeeze these rows.
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(height: TVBrowseLayout.cardMetadataHeight, alignment: .topLeading)
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .background(isFocused ? Color.white.opacity(0.08) : .clear)
+        .clipShape(RoundedRectangle(cornerRadius: TVBrowseLayout.cornerRadius))
+        .contentShape(RoundedRectangle(cornerRadius: TVBrowseLayout.cornerRadius))
+    }
+
+    private var tvBrowsingMetadata: some View {
+        HStack(spacing: 10) {
+            let views = tvMetadataVideo.formattedViewCount
+            if !views.isEmpty {
+                Text(views)
+                    .accessibilityIdentifier(AccessibilityID.VideoCard.viewCount)
+            }
+            if let label = uploadDateLabel(for: tvMetadataVideo) {
+                if !views.isEmpty { Text("·").accessibilityHidden(true) }
+                Group {
+                    if video.isUpcoming { Text(label) } else { Text("Uploaded \(label)", bundle: .module) }
+                }
+                .accessibilityIdentifier(AccessibilityID.VideoCard.uploadTime)
+            }
+        }
+        .font(.system(size: 22))
+        .foregroundStyle(.white.opacity(0.7))
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    #endif
 
     private var gridLayout: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -641,7 +738,9 @@ public struct VideoCardView: View {
             .padding(4)
     }
 
-    private var uploadDateLabel: String? {
+    private var uploadDateLabel: String? { uploadDateLabel(for: video) }
+
+    private func uploadDateLabel(for video: Video) -> String? {
         guard !video.isLive else { return nil }
         // Upcoming/scheduled: show when the stream starts instead of an upload date.
         if video.isUpcoming {

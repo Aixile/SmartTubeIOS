@@ -43,8 +43,8 @@ extension PlayerView {
     /// Navigation is native SwiftUI focus via the `.focused($moreMenuFocusedRow, equals:)`
     /// binding on each row; initial focus is set to `.speed` when the menu opens
     /// (PlayerView+Lifecycle). The case value drives the row's focus highlight.
-    enum MoreMenuRow: Hashable {
-        case speed, quality, like, dislike, sleepTimer, audioOnly, queueShuffle, captions,
+    enum MoreMenuRow: String, Hashable {
+        case channel, speed, quality, like, dislike, sleepTimer, audioOnly, queueShuffle, captions,
             audioTrack, description, comments, statsForNerds, cancel
     }
 
@@ -99,8 +99,8 @@ extension PlayerView {
         case .left:
             switch current {
             // top row
-            case .more: return .channel
-            case .channel: return .back
+            case .more: return .back
+            case .back: return .channel
             // center row
             case .playPause: return .seekBack
             case .seekForward: return .playPause
@@ -113,8 +113,8 @@ extension PlayerView {
         case .right:
             switch current {
             // top row
-            case .back: return .channel
-            case .channel: return .more
+            case .back: return .more
+            case .channel: return .back
             // center row
             case .seekBack: return .playPause
             case .playPause: return .seekForward
@@ -125,7 +125,7 @@ extension PlayerView {
             default: return current
             }
         case .up:
-            if current.isCenterRow { return .more }  // center → top row
+            if current.isCenterRow { return current == .seekForward ? .more : .channel }
             if !current.isCenterRow && !current.isTopRow {
                 // bottom row → center row (map by position)
                 switch current {
@@ -147,6 +147,19 @@ extension PlayerView {
         }
     }
 
+    func tvShowNavigationControls() {
+        vm.showControls()
+        vm.cancelControlsHide()
+    }
+
+    func tvOpenChannel() {
+        guard let id = vm.videoDetails(fallback: video).channelId, !id.isEmpty else { return }
+        showMoreMenu = false
+        highlightedControl = nil
+        vm.suspend()
+        channelDestination = ChannelDestination(channelId: id)
+    }
+
     /// Executes the action for the currently highlighted control.
     func tvActivateControl(_ control: TVPlayerControl) {
         let playerLog = DiagnosticLogger(category: "Player")
@@ -156,8 +169,7 @@ extension PlayerView {
             vm.stop()
             withAnimation(.none) { dismiss() }
         case .channel:
-            let channelId = vm.playerInfo?.video.channelId ?? video.channelId
-            if let cid = channelId, !cid.isEmpty { channelDestination = ChannelDestination(channelId: cid) }
+            tvOpenChannel()
         case .more:
             playerLog.notice("[tv] .more activated — setting showMoreMenu=true")
             showMoreMenu = true

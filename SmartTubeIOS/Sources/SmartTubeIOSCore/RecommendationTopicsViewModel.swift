@@ -47,6 +47,21 @@ public final class RecommendationTopicsViewModel {
         task = Task { await fetch(topic, continuation: nil, generation: requestGeneration) }
     }
 
+    public func selectAdjacentTopic(_ direction: FeedCategorySwipe.Direction) {
+        let currentIndex: Int
+        if let selectedTopic {
+            guard let index = topics.firstIndex(where: { $0.id == selectedTopic.id }) else { return }
+            currentIndex = index + 1
+        } else {
+            currentIndex = 0  // All precedes the server's ordered topics.
+        }
+        guard
+            let targetIndex = FeedCategorySwipe.adjacentIndex(
+                from: currentIndex, count: topics.count + 1, direction: direction)
+        else { return }
+        select(targetIndex == 0 ? nil : topics[targetIndex - 1])
+    }
+
     public func loadMore() {
         guard !isLoading, let topic = selectedTopic, let token = nextPageToken else { return }
         isLoading = true

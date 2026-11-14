@@ -147,6 +147,25 @@ struct VideoPreloadCacheTTLTests {
         #expect(cached.nextInfo != nil)
     }
 
+    @Test("Browse metadata reuses player info and leaves it available for playback")
+    func browseMetadataRetainsPlayerCache() async {
+        let videoID = "browse-metadata-\(UUID().uuidString)"
+        let video = Video(
+            id: videoID, title: "Episode", channelTitle: "Creator", viewCount: 100, publishedDateText: "2026-11-12")
+        let info = PlayerInfo(
+            video: video, formats: [], hlsURL: nil, dashURL: nil,
+            captionTracks: [], trackingURLs: nil, endCards: [])
+        await VideoPreloadCache.shared.store(playerInfo: info, for: videoID)
+        let task = await VideoPreloadCache.shared.getOrFetchPlayerInfo(videoId: videoID)
+        let resolved = await task.value
+        #expect(resolved?.video == video)
+        let metadataTask = await VideoPreloadCache.shared.getOrFetchVideoMetadata(videoId: videoID)
+        #expect(await metadataTask.value == video)
+        #expect(await VideoPreloadCache.shared.inFlightPlayerFetch(videoId: videoID) == nil)
+        let playback = await VideoPreloadCache.shared.consume(videoId: videoID)
+        #expect(playback.playerInfo?.video == video)
+    }
+
     @Test("DataType.allCases covers all SWR-eligible types")
     func dataTypeAllCasesIsComplete() {
         let types = CachedVideoData.DataType.allCases

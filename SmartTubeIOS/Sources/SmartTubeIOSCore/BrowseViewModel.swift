@@ -495,8 +495,8 @@ public final class BrowseViewModel {
             if !Task.isCancelled { videoGroups = [group] }
 
         case .news:
-            let group = try await api.fetchNews()
-            if !Task.isCancelled { videoGroups = [group] }
+            let rows = try await api.fetchNewsRows(continuationToken: nil)
+            if !Task.isCancelled { videoGroups = rows }
 
         case .live:
             let group = try await api.fetchLive()
@@ -574,7 +574,7 @@ public final class BrowseViewModel {
                     // from earlier pages, causing blank cells in the grid.
                     let existingIds = Set(videoGroups.flatMap(\.videos).map(\.id))
                     var seenInPage = existingIds
-                    let filteredRows = newRows.map { row -> VideoGroup in
+                    var filteredRows = newRows.map { row -> VideoGroup in
                         var copy = row
                         copy.videos = row.videos.filter { seenInPage.insert($0.id).inserted }
                         return copy
@@ -583,7 +583,17 @@ public final class BrowseViewModel {
                     browseLog.notice(
                         "fetchNextPage success: section=\(section.title) newVideos=\(count) nextToken=\(newRows.last?.nextPageToken != nil)"
                     )
-                    videoGroups.append(contentsOf: filteredRows)
+                    // Consume the old token even when this page contains only duplicates.
+                    // A filtered-out final shelf may still carry the next feed token.
+                    let nextToken = newRows.last?.nextPageToken
+                    let advancingToken = nextToken == token ? nil : nextToken
+                    if !videoGroups.isEmpty { videoGroups[videoGroups.count - 1].nextPageToken = nil }
+                    if !filteredRows.isEmpty {
+                        filteredRows[filteredRows.count - 1].nextPageToken = advancingToken
+                        videoGroups.append(contentsOf: filteredRows)
+                    } else if !videoGroups.isEmpty {
+                        videoGroups[videoGroups.count - 1].nextPageToken = advancingToken
+                    }
                 }
             case .recommended:
                 if recommendedUsesSearchFallback {
@@ -710,16 +720,19 @@ public final class BrowseViewModel {
                     mergeIntoFirstGroup(group)
                 }
             case .news:
-                let group = try await retryWithBackoff(label: "BrowseVM[\(section.title)]") {
-                    try await api.fetchNews()
+                let rows = try await retryWithBackoff(label: "BrowseVM[\(section.title)]") {
+                    try await api.fetchNewsRows(continuationToken: token)
                 }
                 if Task.isCancelled {
                     browseLog.notice("fetchNextPage cancelled: section=\(section.title)")
                 } else {
-                    browseLog.notice(
-                        "fetchNextPage success: section=\(section.title) newVideos=\(group.videos.count) nextToken=\(group.nextPageToken != nil)"
-                    )
-                    mergeIntoFirstGroup(group)
+                    // Consume the old page token before appending new shelves.
+                    if !videoGroups.isEmpty { videoGroups[videoGroups.count - 1].nextPageToken = nil }
+                    var nextRows = rows
+                    if nextRows.last?.nextPageToken == token {
+                        nextRows[nextRows.count - 1].nextPageToken = nil
+                    }
+                    videoGroups.append(contentsOf: nextRows)
                 }
             case .live:
                 let group = try await retryWithBackoff(label: "BrowseVM[\(section.title)]") {

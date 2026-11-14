@@ -30,6 +30,10 @@ public struct PlayerView: View {
     @Environment(BrowseViewModel.self) var browseVM
     #endif
     @State var showSpeedPicker = false
+    @State var videoScale = PlayerVideoScaleState()
+    var effectiveVideoGravity: AppSettings.VideoGravityMode {
+        videoScale.mode(for: vm.currentVideoId, defaultMode: store.settings.videoGravityMode)
+    }
     @State var showQualityPicker = false
     @State var showCaptionPicker = false
     @State var showAudioTrackPicker = false
@@ -81,22 +85,13 @@ public struct PlayerView: View {
     /// Namespace IDs used with `.focusScope` on picker overlays so the tvOS focus
     /// engine moves focus into the overlay when it opens.
     @Namespace var moreMenuNamespace
-    @Namespace var qualityPickerNamespace
-    @Namespace var speedPickerNamespace
-    @Namespace var sleepTimerNamespace
-    @Namespace var captionPickerNamespace
-    @Namespace var audioTrackPickerNamespace
     @Namespace var descriptionOverlayNamespace
     @Namespace var commentsOverlayNamespace
     /// Explicitly routes Siri Remote focus when overlays open programmatically.
-    /// `moreMenuFocusedRow` drives D-pad navigation within the more menu via explicit
-    /// `.onMoveCommand` (SwiftUI's spatial engine cannot navigate ZStack overlays).
+    /// Native focus moves between option rows; the return row restores the previous
+    /// setting when the remote's Back button leaves a picker.
     @FocusState var moreMenuFocusedRow: MoreMenuRow?
-    @FocusState var qualityPickerFocused: Bool
-    @FocusState var speedPickerFocused: Bool
-    @FocusState var sleepTimerPickerFocused: Bool
-    @FocusState var captionPickerFocused: Bool
-    @FocusState var audioTrackPickerFocused: Bool
+    @State var tvOptionsReturnRow: MoreMenuRow = .speed
     @FocusState var skipToastButtonFocused: Bool
     #endif
 

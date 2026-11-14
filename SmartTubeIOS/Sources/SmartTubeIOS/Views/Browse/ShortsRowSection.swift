@@ -30,7 +30,7 @@ struct ShortsRowSection: View {
 
     /// Maximum cards shown on tvOS in horizontal mode. A 1920-pt screen holds
     /// ~9 cards at 200 pt each; capping prevents overflow and keeps focus manageable.
-    private let shortsCardMaxTVCount = 9
+    private let shortsCardMaxTVCount = 6
 
     // MARK: - Body
 
@@ -39,6 +39,7 @@ struct ShortsRowSection: View {
             verticalBody
         } else {
             horizontalBody
+                .excludesFeedCategorySwiping()
         }
     }
 
@@ -62,8 +63,9 @@ struct ShortsRowSection: View {
                 .accessibilityIdentifier("shorts.card.\(video.id)")
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, TVBrowseLayout.horizontalInset)
+        .padding(.vertical, 12)
         .accessibilityIdentifier(accessibilityID)
         .focusSection()
         #else

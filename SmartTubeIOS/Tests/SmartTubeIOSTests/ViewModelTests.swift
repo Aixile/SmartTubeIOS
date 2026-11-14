@@ -36,6 +36,7 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
     var shortsMoreHandler: ((String) -> VideoGroup)? = nil
     var musicResult: VideoGroup = VideoGroup(title: "Music", videos: [])
     var gamingResult: VideoGroup = VideoGroup(title: "Gaming", videos: [])
+    var newsRowsHandler: (@MainActor (String?) async throws -> [VideoGroup])?
     var newsResult: VideoGroup = VideoGroup(title: "News", videos: [])
     var liveResult: VideoGroup = VideoGroup(title: "Live", videos: [])
     var sportsResult: VideoGroup = VideoGroup(title: "Sports", videos: [])
@@ -118,6 +119,13 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
         return newsResult
     }
 
+    func fetchNewsRows(continuationToken: String?) async throws -> [VideoGroup] {
+        calls.append(Call(method: "fetchNewsRows", args: [continuationToken ?? "nil"]))
+        if let e = errorToThrow { throw e }
+        if let newsRowsHandler { return try await newsRowsHandler(continuationToken) }
+        return [try await fetchNews()]
+    }
+
     func fetchLive() async throws -> VideoGroup {
         calls.append(Call(method: "fetchLive", args: []))
         if let e = errorToThrow { throw e }
@@ -147,7 +155,9 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
         return channelThumbnailResult
     }
 
-    func fetchChannel(channelId: String) async throws -> (channel: Channel, videos: VideoGroup) {
+    func fetchChannel(
+        channelId: String, source: ChannelVideoSource
+    ) async throws -> (channel: Channel, videos: VideoGroup) {
         calls.append(Call(method: "fetchChannel", args: [channelId]))
         if let e = errorToThrow { throw e }
         return channelResult
@@ -155,6 +165,12 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
 
     func fetchChannelVideos(channelId: String, continuationToken: String?) async throws -> VideoGroup {
         calls.append(Call(method: "fetchChannelVideos", args: [channelId, continuationToken ?? "nil"]))
+        if let e = errorToThrow { throw e }
+        return channelVideosResult
+    }
+
+    func fetchChannelStreams(channelId: String, continuationToken: String?) async throws -> VideoGroup {
+        calls.append(Call(method: "fetchChannelStreams", args: [channelId, continuationToken ?? "nil"]))
         if let e = errorToThrow { throw e }
         return channelVideosResult
     }

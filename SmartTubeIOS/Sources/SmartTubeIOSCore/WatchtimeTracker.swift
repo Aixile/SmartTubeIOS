@@ -126,6 +126,12 @@ public final class WatchtimeTracker {
     /// Store authenticated tracking URLs once they resolve in `loadAsync`.
     /// Safe to call any time between `transition` and the first `checkpoint`.
     public func setTrackingURLs(_ urls: PlaybackTrackingURLs?) {
+        if trackingURLs?.watchtimeURL != urls?.watchtimeURL {
+            // A late resolution or token refresh needs a new playback-start ping.
+            recordOpenedAt = nil
+            didReportFinal = false
+            lastCheckpointAt = nil
+        }
         trackingURLs = urls
         let hasSession = InnerTubeAPI.trackingSession(from: urls) != nil
         trackerLog.notice(
@@ -177,6 +183,13 @@ public final class WatchtimeTracker {
             return
         }
         guard !didReportFinal else {
+            return
+        }
+
+        // Playback commonly starts before account tracking resolves. Keep the local
+        // position, but do not claim a remote record (or its final event) yet.
+        guard hasTrackingSession else {
+            await VideoStateStore.shared.save(videoId: videoId, position: position, duration: duration)
             return
         }
 
@@ -238,7 +251,9 @@ public final class WatchtimeTracker {
 
     /// Flushes the segment before a seek and starts the next segment at the target.
     /// This mirrors Android SmartTube's onSeekPositionChanged history update.
-    public func recordSeek(to targetPosition: TimeInterval, from currentPosition: TimeInterval, duration: TimeInterval) async {
+    public func recordSeek(
+        to targetPosition: TimeInterval, from currentPosition: TimeInterval, duration: TimeInterval
+    ) async {
         guard !videoId.isEmpty, duration > 0 else { return }
         if didReportFinal {
             // Rewatching after the final ping (Loop replays via seekTo(0), or a seek back out of

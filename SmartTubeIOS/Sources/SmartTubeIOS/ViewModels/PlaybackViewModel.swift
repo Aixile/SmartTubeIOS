@@ -343,7 +343,7 @@ public final class PlaybackViewModel {
         }
     }
     /// Available sleep timer durations in minutes.
-    public static let sleepTimerOptions: [Int] = [15, 30, 45, 60]
+    public static let sleepTimerOptions: [Int] = [5, 10, 15, 30, 45, 60]
     /// Position to seek to once the AVPlayerItem is ready.
     var savedPositionToRestore: TimeInterval? = nil
     /// Manages watch-history state: position saving, playback-started ping,
@@ -441,6 +441,7 @@ public final class PlaybackViewModel {
     }
     var hasAuthToken: Bool = false
     var currentAuthToken: String? = nil
+    var historyTrackingTask: Task<Void, Never>?
 
     public init(
         api: InnerTubeAPI = InnerTubeAPI(),

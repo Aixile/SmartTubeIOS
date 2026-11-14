@@ -53,7 +53,7 @@ struct HomeFilterSummary: View {
     }
 }
 
-private struct HomeFiltersSheet: View {
+struct HomeFiltersSheet: View {
     @Binding var filter: HomeVideoFilter
     @Environment(\.dismiss) private var dismiss
 
@@ -120,7 +120,12 @@ private struct HomeFiltersSheet: View {
             .formStyle(.grouped)
             #endif
         }
+        #if os(tvOS)
+        .padding(32)
+        .frame(width: 1100, height: 820)
+        #else
         .frame(idealWidth: 520, idealHeight: 640)
+        #endif
         #if os(iOS)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)

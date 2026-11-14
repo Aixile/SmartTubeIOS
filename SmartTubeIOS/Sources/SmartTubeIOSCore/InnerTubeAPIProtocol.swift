@@ -26,6 +26,7 @@ public protocol InnerTubeAPIProtocol: AnyObject, Sendable, ChannelBrowsingAPI {
     func fetchMusic() async throws -> VideoGroup
     func fetchGaming() async throws -> VideoGroup
     func fetchNews() async throws -> VideoGroup
+    func fetchNewsRows(continuationToken: String?) async throws -> [VideoGroup]
     func fetchLive() async throws -> VideoGroup
     func fetchSports() async throws -> VideoGroup
 
@@ -57,6 +58,9 @@ public protocol InnerTubeAPIProtocol: AnyObject, Sendable, ChannelBrowsingAPI {
 // MARK: - Default-parameter convenience wrappers
 
 public extension InnerTubeAPIProtocol {
+    func fetchNewsRows(continuationToken: String? = nil) async throws -> [VideoGroup] {
+        [try await fetchNews()]
+    }
 
     /// Fetches the flat recommended home feed from the first page.
     func fetchHome() async throws -> VideoGroup {

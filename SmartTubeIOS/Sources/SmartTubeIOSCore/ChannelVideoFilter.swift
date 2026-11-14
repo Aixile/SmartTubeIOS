@@ -1,12 +1,17 @@
 import Foundation
 
-/// Local refinements of the channel videos already returned by YouTube.
+/// Selects the channel feed and refines the videos already returned by YouTube.
 public struct ChannelVideoFilter: Equatable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Sendable {
         case all = "All"
         case videos = "Videos"
         case shorts = "Shorts"
         case live = "Live / upcoming"
+        case archives = "Live archives"
+
+        public var source: ChannelVideoSource {
+            self == .live || self == .archives ? .streams : .uploads
+        }
     }
 
     public enum Access: String, CaseIterable, Sendable {
@@ -66,7 +71,8 @@ public struct ChannelVideoFilter: Equatable, Sendable {
     public var isActive: Bool { activeCount > 0 || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     public func apply(
-        to videos: [Video], hideShorts: Bool, watchedThreshold: Double, watchedVideoIDs: Set<String> = []
+        to videos: [Video], hideShorts: Bool, watchedThreshold: Double, watchedVideoIDs: Set<String> = [],
+        source: ChannelVideoSource = .uploads
     ) -> [Video] {
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
         let filtered = videos.filter { video in
@@ -76,6 +82,7 @@ public struct ChannelVideoFilter: Equatable, Sendable {
             case .videos: if video.isShort || video.isLive || video.isUpcoming { return false }
             case .shorts: if !video.isShort { return false }
             case .live: if !video.isLive && !video.isUpcoming { return false }
+            case .archives: if source != .streams || video.isLive || video.isUpcoming { return false }
             }
             switch access {
             case .all: break

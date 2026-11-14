@@ -26,7 +26,10 @@ extension PlayerView {
 
     // MARK: - Quality picker overlay
 
-    var qualityPickerOverlay: some View {
+    @ViewBuilder var qualityPickerOverlay: some View {
+        #if os(tvOS)
+        tvQualityPickerOverlay
+        #else
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.5)
                 .ignoresSafeArea()
@@ -134,11 +137,15 @@ extension PlayerView {
             .padding(.bottom, 8)
         }
         .ignoresSafeArea()
+        #endif
     }
 
     // MARK: - Speed picker overlay
 
-    var speedPickerOverlay: some View {
+    @ViewBuilder var speedPickerOverlay: some View {
+        #if os(tvOS)
+        tvSpeedPickerOverlay
+        #else
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.5)
                 .ignoresSafeArea()
@@ -204,11 +211,15 @@ extension PlayerView {
             .padding(.bottom, 8)
         }
         .ignoresSafeArea()
+        #endif
     }
 
     // MARK: - Sleep timer picker overlay
 
-    var sleepTimerPickerOverlay: some View {
+    @ViewBuilder var sleepTimerPickerOverlay: some View {
+        #if os(tvOS)
+        tvSleepTimerPickerOverlay
+        #else
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.5)
                 .ignoresSafeArea()
@@ -227,40 +238,17 @@ extension PlayerView {
                     Color.clear.frame(width: 70, height: 44)
                 }
                 Divider()
-                VStack(spacing: 0) {
-                    Button {
-                        vm.setSleepTimer(minutes: nil)
-                        showSleepTimerPicker = false
-                    } label: {
-                        HStack {
-                            Text("Off")
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            if vm.sleepTimerMinutes == nil {
-                                Image(systemName: AppSymbol.checkmark)
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                        .padding(.horizontal)
-                        .padding(.vertical, 12)
-                    }
-                    .buttonStyle(.plain)
-                    #if os(tvOS)
-                    .prefersDefaultFocus(in: sleepTimerNamespace)
-                    .focused($sleepTimerPickerFocused)
-                    #endif
-                    Divider()
-                    ForEach(PlaybackViewModel.sleepTimerOptions, id: \.self) { mins in
+                ScrollView {
+                    VStack(spacing: 0) {
                         Button {
-                            vm.setSleepTimer(minutes: mins)
+                            vm.setSleepTimer(minutes: nil)
                             showSleepTimerPicker = false
                         } label: {
                             HStack {
-                                Text("\(mins) min")
+                                Text("Off")
                                     .foregroundStyle(.primary)
                                 Spacer()
-                                if vm.sleepTimerMinutes == mins {
+                                if vm.sleepTimerMinutes == nil {
                                     Image(systemName: AppSymbol.checkmark)
                                         .foregroundStyle(Color.accentColor)
                                 }
@@ -270,7 +258,32 @@ extension PlayerView {
                             .padding(.vertical, 12)
                         }
                         .buttonStyle(.plain)
+                        #if os(tvOS)
+                        .prefersDefaultFocus(in: sleepTimerNamespace)
+                        .focused($sleepTimerPickerFocused)
+                        #endif
                         Divider()
+                        ForEach(PlaybackViewModel.sleepTimerOptions, id: \.self) { mins in
+                            Button {
+                                vm.setSleepTimer(minutes: mins)
+                                showSleepTimerPicker = false
+                            } label: {
+                                HStack {
+                                    Text("\(mins) min")
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                    if vm.sleepTimerMinutes == mins {
+                                        Image(systemName: AppSymbol.checkmark)
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                                .padding(.horizontal)
+                                .padding(.vertical, 12)
+                            }
+                            .buttonStyle(.plain)
+                            Divider()
+                        }
                     }
                 }
                 .frame(maxHeight: 320)
@@ -290,11 +303,15 @@ extension PlayerView {
             .padding(.bottom, 8)
         }
         .ignoresSafeArea()
+        #endif
     }
 
     // MARK: - Caption picker overlay
 
-    var captionPickerOverlay: some View {
+    @ViewBuilder var captionPickerOverlay: some View {
+        #if os(tvOS)
+        tvCaptionPickerOverlay
+        #else
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.5)
                 .ignoresSafeArea()
@@ -387,11 +404,15 @@ extension PlayerView {
             .padding(.bottom, 8)
         }
         .ignoresSafeArea()
+        #endif
     }
 
     // MARK: - Audio track picker overlay
 
-    var audioTrackPickerOverlay: some View {
+    @ViewBuilder var audioTrackPickerOverlay: some View {
+        #if os(tvOS)
+        tvAudioTrackPickerOverlay
+        #else
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.5)
                 .ignoresSafeArea()
@@ -487,6 +508,7 @@ extension PlayerView {
             .padding(.bottom, 8)
         }
         .ignoresSafeArea()
+        #endif
     }
 
     // MARK: - Share sheet

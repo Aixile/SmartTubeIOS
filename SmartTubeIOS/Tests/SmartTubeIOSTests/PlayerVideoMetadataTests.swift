@@ -19,6 +19,12 @@ private final class PlayerMetadataURLProtocol: URLProtocol, @unchecked Sendable 
                     #"{"playabilityStatus":{"status":"OK"},"videoDetails":{"title":"Chinese video","author":"Uploader","channelId":"UC-uploader"},"streamingData":{"hlsManifestUrl":"https://example.invalid/master.m3u8"}}"#
             }
         }
+        if let fixture = request.value(forHTTPHeaderField: "X-Player-Fixture"), fixture.hasPrefix("metadata") {
+            let id = fixture == "metadataWrongID" ? "other" : "fixture"
+            json = """
+                {"playabilityStatus":{"status":"UNPLAYABLE"},"videoDetails":{"videoId":"\(id)","title":"Episode","author":"Creator","viewCount":"3456"},"microformat":{"playerMicroformatRenderer":{"publishDate":"2026-11-12"}}}
+                """
+        }
         guard let url = request.url,
             let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
         else { return }
@@ -42,6 +48,24 @@ struct PlayerVideoMetadataTests {
         #expect(info.video.publishedDateText == "2020-08-23")
         #expect(info.video.publishedAt == Video.parsePublicationDate("2020-08-23"))
         #expect(info.video.viewCount == 1234)
+    }
+
+    @Test("Browse metadata does not require playable streams and rejects a mismatched response")
+    func browseMetadataWithoutStreams() async throws {
+        for fixture in ["metadataOnly", "metadataWrongID"] {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [PlayerMetadataURLProtocol.self]
+            configuration.httpAdditionalHeaders = ["X-Player-Fixture": fixture]
+            let api = InnerTubeAPI(authToken: nil, session: URLSession(configuration: configuration))
+            if fixture == "metadataOnly" {
+                let video = try await api.fetchVideoMetadata(videoId: "fixture")
+                #expect(video.channelTitle == "Creator")
+                #expect(video.viewCount == 3456)
+                #expect(video.publishedDateText == "2026-11-12")
+            } else {
+                await #expect(throws: APIError.self) { try await api.fetchVideoMetadata(videoId: "fixture") }
+            }
+        }
     }
 
     @Test("Native playback recovers a missing date from its existing session watch request")
@@ -79,6 +103,24 @@ struct PlayerVideoMetadataTests {
         let html =
             #"<meta property="og:url" content="https://www.youtube.com/watch?v=fixture1234&amp;feature=share"><meta itemprop="datePublished" content="2020-02-30"><meta content="2020-08-21" itemprop="uploadDate">"#
         #expect(extractYouTubePublicationDate(from: html, videoID: "fixture1234") == "2020-08-21")
+    }
+
+    @Test("Show browse cards retain the episode title and resolve creator, views and publication")
+    func showBrowseMetadata() {
+        let feed = Video(id: "episode", title: "Episode title", channelTitle: "Incorrect episode subtitle")
+        let player = Video(
+            id: "episode", title: "Translated title", channelTitle: "Actual creator", channelId: "UC-creator",
+            viewCount: 12345, publishedDateText: "2026-11-12")
+        let result = feed.mergingBrowseMetadata(player)
+        #expect(result.title == "Episode title")
+        #expect(result.channelTitle == "Actual creator")
+        #expect(result.channelId == "UC-creator")
+        #expect(result.viewCount == 12345)
+        #expect(result.publishedDateText == "2026-11-12")
+        #expect(result.mergingBrowseMetadata(nil) == result)
+        #expect(result.mergingBrowseMetadata(Video(id: "other", title: "Other", channelTitle: "Other")) == result)
+        let sparse = result.mergingBrowseMetadata(Video(id: "episode", title: "", channelTitle: ""))
+        #expect(sparse == result)
     }
 
     @Test("Sparse streaming metadata preserves the feed channel and relative date")

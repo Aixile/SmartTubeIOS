@@ -18,6 +18,9 @@ private final class StatsCountingURLProtocol: URLProtocol, @unchecked Sendable {
     static func watchtimePings() -> [URL] {
         lock.withLock { urls.filter { $0.path.hasSuffix("/api/stats/watchtime") } }
     }
+    static func playbackPings() -> [URL] {
+        lock.withLock { urls.filter { $0.path.hasSuffix("/api/stats/playback") } }
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -37,7 +40,7 @@ private final class StatsCountingURLProtocol: URLProtocol, @unchecked Sendable {
 @Suite("WatchtimeTracker overlapping checkpoints", .serialized)
 struct WatchtimeTrackerOverlapTests {
 
-    private func makeTracker() -> WatchtimeTracker {
+    private func makeTracker(includeURLs: Bool = true) -> WatchtimeTracker {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StatsCountingURLProtocol.self]
         let api = InnerTubeAPI(authToken: "fake-token", session: URLSession(configuration: config))
@@ -45,8 +48,46 @@ struct WatchtimeTrackerOverlapTests {
         _ = tracker.transition(
             to: "overlapvid-\(UUID().uuidString)", cpn: "cpn", flushPosition: 0, flushDuration: 0)
         let bound = URL(string: "https://s.youtube.com/api/stats/watchtime?ei=E&vm=V&of=O")!
-        tracker.setTrackingURLs(PlaybackTrackingURLs(playbackURL: bound, watchtimeURL: bound))
+        if includeURLs { tracker.setTrackingURLs(PlaybackTrackingURLs(playbackURL: bound, watchtimeURL: bound)) }
         return tracker
+    }
+
+    @Test("A checkpoint before tracking resolves does not consume the playback-start event")
+    func lateTrackingStillOpensRecord() async {
+        StatsCountingURLProtocol.reset()
+        let tracker = makeTracker(includeURLs: false)
+        await tracker.checkpointIfDue(position: 10, duration: 1000)
+        let bound = URL(string: "https://s.youtube.com/api/stats/watchtime?ei=E&vm=V&of=O")!
+        tracker.setTrackingURLs(PlaybackTrackingURLs(playbackURL: bound, watchtimeURL: bound))
+        await tracker.checkpointIfDue(position: 11, duration: 1000)
+        #expect(StatsCountingURLProtocol.playbackPings().count == 1)
+        #expect(StatsCountingURLProtocol.watchtimePings().count == 1)
+    }
+
+    @Test("Finishing before tracking resolves does not permanently suppress history")
+    func lateFinalTracking() async {
+        StatsCountingURLProtocol.reset()
+        let tracker = makeTracker(includeURLs: false)
+        await tracker.checkpoint(position: 990, duration: 1000)
+        let bound = URL(string: "https://s.youtube.com/api/stats/watchtime?ei=E&vm=V&of=O")!
+        tracker.setTrackingURLs(PlaybackTrackingURLs(playbackURL: bound, watchtimeURL: bound))
+        await tracker.checkpoint(position: 990, duration: 1000)
+        #expect(StatsCountingURLProtocol.playbackPings().count == 1)
+        #expect(finalFlags(StatsCountingURLProtocol.watchtimePings()) == [true])
+    }
+
+    @Test("Refreshed account tracking opens a fresh playback record")
+    func refreshedTrackingReopensRecord() async {
+        StatsCountingURLProtocol.reset()
+        let tracker = makeTracker()
+        await tracker.checkpoint(position: 10, duration: 1000)
+        tracker.setTrackingURLs(nil)
+        await tracker.checkpoint(position: 20, duration: 1000)
+        let bound = URL(string: "https://s.youtube.com/api/stats/watchtime?ei=NEW&vm=V&of=O")!
+        tracker.setTrackingURLs(PlaybackTrackingURLs(playbackURL: bound, watchtimeURL: bound))
+        await tracker.checkpoint(position: 30, duration: 1000)
+        #expect(StatsCountingURLProtocol.playbackPings().count == 2)
+        #expect(StatsCountingURLProtocol.watchtimePings().count == 2)
     }
 
     private func finalFlags(_ urls: [URL]) -> [Bool] {

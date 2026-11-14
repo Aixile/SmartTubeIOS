@@ -42,6 +42,7 @@ public final class SettingsStore {
             self.settings = AppSettings()
         }
         #if os(iOS)
+        if self.settings.migrateVideoFitDefault() { save() }
         // Enable lock-screen listening for existing installations once. Subsequent
         // launches preserve the user's choice if they turn it off in Settings.
         if !UserDefaults.standard.bool(forKey: Self.backgroundAudioMigrationKey) {

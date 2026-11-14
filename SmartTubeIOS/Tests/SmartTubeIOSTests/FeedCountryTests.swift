@@ -24,6 +24,21 @@ private final class CountryEchoURLProtocol: URLProtocol {
                 data.append(buffer, count: count)
             }
         }
+        if let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            body["browseId"] as? String == "FEtopics_news" || body["continuation"] as? String == "news-page",
+            let echo = String(data: data, encoding: .utf8)
+        {
+            let fixture: [String: Any] = [
+                "contents": [
+                    [
+                        "videoRenderer": [
+                            "videoId": "request-echo", "title": ["simpleText": echo],
+                        ]
+                    ]
+                ]
+            ]
+            data = (try? JSONSerialization.data(withJSONObject: fixture)) ?? Data()
+        }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)
@@ -85,6 +100,22 @@ struct FeedCountryTests {
         await api.setFeedCountry("JP")
         let result = try await api.probeCountry(transport: transport, endpoint: endpoint)
         #expect(result == ["JP", transport == "web" ? "WEB" : "TVHTML5", "opaque-page"])
+    }
+
+    @Test("News browses the regional TV destination and preserves continuation tokens", arguments: [false, true])
+    func regionalNews(continuation: Bool) async throws {
+        let api = api()
+        await api.setFeedCountry("JP")
+        let rows = try await api.fetchNewsRows(continuationToken: continuation ? "news-page" : nil)
+        let title = try #require(rows.first?.videos.first?.title)
+        let body = try #require(JSONSerialization.jsonObject(with: Data(title.utf8)) as? [String: Any])
+        let context = try #require(body["context"] as? [String: Any])
+        let client = try #require(context["client"] as? [String: Any])
+        #expect(client["gl"] as? String == "JP")
+        #expect(client["clientName"] as? String == "TVHTML5")
+        #expect(body["query"] == nil)
+        #expect(body["browseId"] as? String == (continuation ? nil : "FEtopics_news"))
+        #expect(body["continuation"] as? String == (continuation ? "news-page" : nil))
     }
 
     @Test("Feed country changes leave player request contexts intact")

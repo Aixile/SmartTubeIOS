@@ -217,6 +217,7 @@ extension PlaybackViewModel {
             cancelControlsHide()
         }
         #endif
+        resolveWatchHistory(videoID: video.id)
         loadTask = Task { await loadAsync(video: video) }
 
         // Kick off a background prefetch for the next video in the queue
@@ -615,21 +616,6 @@ extension PlaybackViewModel {
             }
 
             // --- Player info (stream URLs + metadata) ---
-            // Kick off an authenticated TV-client player request in parallel with the
-            // primary iOS player fetch when the cache doesn't already have tracking URLs.
-            // cached.trackingURLs is PlaybackTrackingURLs?? — .some(nil) means the prefetch
-            // ran before auth was ready; treat that as a miss so we still get live URLs.
-            let cachedTrackingURLs: PlaybackTrackingURLs? = cached.trackingURLs.flatMap { $0 }
-            let authTrackingTask: Task<PlaybackTrackingURLs?, Never>?
-            if cachedTrackingURLs != nil {
-                // Tracking URLs came from the cache; no need for a parallel TV-client call.
-                authTrackingTask = nil
-            } else {
-                authTrackingTask = Task<PlaybackTrackingURLs?, Never> { [api = self.api] in
-                    await api.fetchAuthenticatedTrackingURLs(videoId: video.id)
-                }
-            }
-
             // Fetch player info using the iOS client (unauthenticated).
             // If YouTube returns UNPLAYABLE/LOGIN_REQUIRED and the user is signed in,
             // automatically retry with the authenticated TV client before showing an error.
@@ -1112,8 +1098,6 @@ extension PlaybackViewModel {
             // or stop() so stale network callbacks never write to a new video's state.
             let p2Cached = cached
             let p2Info = info
-            let p2CachedTracking = cachedTrackingURLs
-            let p2AuthTask = authTrackingTask
             let p2SponsorCached = sponsorCached
             let p2Video = video
             phase2Task = Task(priority: .utility) { [weak self] in
@@ -1121,8 +1105,6 @@ extension PlaybackViewModel {
                     video: p2Video,
                     cached: p2Cached,
                     info: p2Info,
-                    cachedTrackingURLs: p2CachedTracking,
-                    authTrackingTask: p2AuthTask,
                     sponsorCached: p2SponsorCached
                 )
             }
@@ -1292,14 +1274,12 @@ extension PlaybackViewModel {
 
     /// Runs concurrently with playback after Phase 1 completes.
     /// Fetches data that is not needed to start AVPlayer: related videos, end cards,
-    /// SponsorBlock segments (cache miss only), tracking URLs, and neighbour prefetch.
+    /// SponsorBlock segments (cache miss only), and neighbour prefetch.
     /// All property assignments happen on @MainActor because PlaybackViewModel is @MainActor.
     func loadAsyncPhase2(
         video: Video,
         cached: CachedVideoData,
         info: PlayerInfo,
-        cachedTrackingURLs: PlaybackTrackingURLs?,
-        authTrackingTask: Task<PlaybackTrackingURLs?, Never>?,
         sponsorCached: Bool
     ) async {
         guard !Task.isCancelled else { return }
@@ -1423,7 +1403,7 @@ extension PlaybackViewModel {
         guard !Task.isCancelled else { return }
 
         // Launch WKWebView pre-extraction as soon as relatedVideos is populated.
-        // Starting here (before endCards/trackingURLs) gives ~0.6–3 s more lead
+        // Starting here (before endCards) gives ~0.6–3 s more lead
         // time for the warm extraction to complete before the user swipes.
         #if canImport(WebKit)
         if let firstNeighbour = relatedVideos.first?.id {
@@ -1464,19 +1444,6 @@ extension PlaybackViewModel {
         }
 
         guard !Task.isCancelled else { return }
-
-        // --- Tracking URLs ---
-        let resolvedTrackingURLs: PlaybackTrackingURLs?
-        if let cachedTracking = cachedTrackingURLs {
-            resolvedTrackingURLs = cachedTracking
-            playerLog.notice("cache HIT: trackingURLs")
-        } else {
-            resolvedTrackingURLs = await authTrackingTask?.value ?? info.trackingURLs
-            await VideoPreloadCache.shared.store(trackingURLs: resolvedTrackingURLs, for: video.id)
-        }
-        guard !Task.isCancelled else { return }
-        tracker.setTrackingURLs(resolvedTrackingURLs)
-        playerLog.notice("activeTrackingURLs resolved: \(resolvedTrackingURLs != nil ? "account-bound" : "none")")
 
         // BUG-015 fix: read currentAuthToken per-prefetch-call so a token refresh mid-loop
         // uses the fresh token rather than a stale snapshot captured before the loop starts.

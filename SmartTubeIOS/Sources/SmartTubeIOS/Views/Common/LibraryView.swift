@@ -83,7 +83,7 @@ public struct LibraryView: View {
     private var libraryContent: some View {
         VStack(spacing: 0) {
             #if os(tvOS)
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
                 ForEach(LibrarySection.allCases) { sec in
                     let isSelected = selectedSection == sec
                     Button {
@@ -91,19 +91,20 @@ public struct LibraryView: View {
                         selectedSection = sec
                     } label: {
                         Text(sec.rawValue)
-                            .font(.headline)
-                            .padding(.horizontal, 24)
-                            .padding(.vertical, 12)
+                            .font(.system(size: 22, weight: .semibold))
+                            .padding(.horizontal, 20)
+                            .frame(height: 56)
                             .background(
                                 (isSelected || focusedSection == sec) ? Color.primary : Color.secondary.opacity(0.15),
-                                in: Capsule()
+                                in: RoundedRectangle(cornerRadius: 16)
                             )
                             .foregroundStyle(
                                 (isSelected || focusedSection == sec) ? Color(white: 0) : Color.primary
                             )
                     }
-                    .buttonStyle(.borderless)
-                    .scaleEffect(focusedSection == sec ? 1.12 : 1.0)
+                    .buttonStyle(TVHomeNavigationButtonStyle())
+                    .focusEffectDisabled()
+                    .scaleEffect(focusedSection == sec ? 1.04 : 1.0)
                     .animation(.easeInOut(duration: 0.15), value: focusedSection)
                     .animation(.easeInOut(duration: 0.15), value: selectedSection)
                     .accessibilityAddTraits(isSelected ? [.isSelected] : [])
@@ -112,8 +113,8 @@ public struct LibraryView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(.ultraThinMaterial)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .focusSection()
             .defaultFocus($focusedSection, selectedSection)
             .accessibilityElement(children: .contain)
@@ -202,6 +203,18 @@ public struct LibraryView: View {
                         )
                     }
                 }
+            }
+            .feedCategorySwiping(
+                selection: LibrarySection.allCases.firstIndex(of: selectedSection) ?? 0,
+                count: LibrarySection.allCases.count
+            ) { direction in
+                guard let current = LibrarySection.allCases.firstIndex(of: selectedSection),
+                    let target = FeedCategorySwipe.adjacentIndex(
+                        from: current, count: LibrarySection.allCases.count, direction: direction)
+                else { return }
+                savedScrollOffset = nil
+                restoreOffset = nil
+                selectedSection = LibrarySection.allCases[target]
             }
         }
         .onChange(of: selectedSection) { _, section in

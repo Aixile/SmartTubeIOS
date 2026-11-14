@@ -325,7 +325,7 @@ public struct AppSettings: Codable {
         #else
         useTOSPlayerOnMac = false
         #endif
-        settingsVersion = 1
+        settingsVersion = Self.videoFitMigrationVersion
     }
 }
 

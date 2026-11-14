@@ -35,6 +35,19 @@ extension InnerTubeAPI {
         return info
     }
 
+    /// Reads public video details without requiring usable stream URLs.
+    /// Show shelves omit these fields even when the episode is publicly watchable.
+    public func fetchVideoMetadata(videoId: String) async throws -> Video {
+        var body = makeBody(client: webSafariClientContext)
+        body["videoId"] = videoId
+        let json = try await postWebSafari(body: body)
+        let details = json["videoDetails"] as? [String: Any]
+        guard let responseID = details?["videoId"] as? String, responseID == videoId else {
+            throw APIError.unavailable("Video details are unavailable")
+        }
+        return parsePlayerVideoMetadata(from: json, videoId: videoId)
+    }
+
     /// Fetches player info using the Web client, which returns muxed (video+audio)
     /// MP4 streams suitable for direct file download and saving to Photos.
     /// The iOS client only returns adaptive-only streams; the Web client includes
@@ -300,27 +313,47 @@ extension InnerTubeAPI {
         return info
     }
 
-    /// Resolves watch-history tracking data through the authenticated player clients.
-    /// Device-code accounts reject the authenticated iOS client with HTTP 400, while
-    /// the TV or WEB client may still return playbackTracking for the same account.
+    /// Resolve history separately from playable streams: an authenticated response
+    /// can contain tracking data even when it has no usable native formats.
     public func fetchHistoryTrackingURLs(videoId: String) async -> PlaybackTrackingURLs? {
-        let clients: [(String, () async throws -> PlayerInfo)] = [
-            ("tv-auth", { try await self.fetchPlayerInfoAuthenticated(videoId: videoId) }),
-            ("web-auth", { try await self.fetchPlayerInfoWebAuthenticated(videoId: videoId) }),
-            ("ios-auth", { try await self.fetchPlayerInfoiOSAuthenticated(videoId: videoId) }),
-        ]
-        for (client, fetch) in clients {
+        guard authToken != nil || sapisid != nil else { return nil }
+        if sapisid != nil,
+            let urls = await fetchAuthenticatedTrackingURLs(videoId: videoId),
+            Self.trackingSession(from: urls) != nil
+        {
+            return urls
+        }
+        if authToken != nil {
             do {
-                let info = try await fetch()
-                if let urls = info.trackingURLs,
-                    Self.trackingSession(from: urls) != nil
-                {
-                    return urls
-                }
+                var body = makeBody(client: tvClientContext)
+                body["videoId"] = videoId
+                body["racyCheckOk"] = true
+                body["contentCheckOk"] = true
+                let data = try await postTV(endpoint: "player", body: body)
+                if let urls = Self.historyTrackingURLs(from: data) { return urls }
             } catch {
+                tubeLog.notice("History tracking: authenticated TV request unavailable")
             }
         }
+        guard !Task.isCancelled else { return nil }
+        if sapisid == nil,
+            let urls = await fetchAuthenticatedTrackingURLs(videoId: videoId),
+            Self.trackingSession(from: urls) != nil
+        {
+            return urls
+        }
+        tubeLog.notice("History tracking unavailable for the current account session")
         return nil
+    }
+
+    private static func historyTrackingURLs(from data: [String: Any]) -> PlaybackTrackingURLs? {
+        guard let tracking = data["playbackTracking"] as? [String: Any],
+            let playback = (tracking["videostatsPlaybackUrl"] as? [String: Any])?["baseUrl"] as? String,
+            let watchtime = (tracking["videostatsWatchtimeUrl"] as? [String: Any])?["baseUrl"] as? String,
+            let playbackURL = URL(string: playback), let watchtimeURL = URL(string: watchtime)
+        else { return nil }
+        let urls = PlaybackTrackingURLs(playbackURL: playbackURL, watchtimeURL: watchtimeURL)
+        return trackingSession(from: urls) != nil ? urls : nil
     }
 
     public func fetchPlayerInfoAuthenticated(videoId: String) async throws -> PlayerInfo {
@@ -507,28 +540,10 @@ extension InnerTubeAPI {
         )
     }
 
-    /// Fetches account-bound playback tracking URLs by making an authenticated WEB-client
-    /// `/player` request. The iOS-client player request (used for HLS stream URLs) is
-    /// unauthenticated, so its `playbackTracking` URLs carry no account context. A WEB-client
-    /// request on www.youtube.com (the same endpoint the IFrame player and youtube.com use)
-    /// returns URLs that YouTube has pre-bound to the signed-in account server-side — pinging
-    /// those URLs records the view in watch history.
-    ///
-    /// Endpoint: `https://www.youtube.com/youtubei/v1/player` via `postWebSafari`. The web
-    /// client uses **SAPISIDHASH** auth when `self.sapisid` is set (obtained from
-    /// `AuthService.fetchYouTubeWebCookies()` after every device-code sign-in — see
-    /// `AuthService+DeviceFlow.swift:71`), or falls back to Bearer+X-Goog-AuthUser when no
-    /// SAPISID is available. Both are legitimate web-session auth schemes from YouTube's
-    /// perspective.
-    ///
-    /// Why not the TV client on googleapis.com (the previous implementation): the
-    /// googleapis.com InnerTube surface is a restricted API that exposes
-    /// streamingData/playabilityStatus/videoDetails but does NOT include `playbackTracking`
-    /// in the response. Confirmed live (user retest after #288's three fixes, 2026-07-08):
-    /// the TV endpoint returned videoDetails/playabilityStatus but the `playbackTracking`
-    /// key was always absent. The www.youtube.com web endpoint reliably returns it.
-    ///
-    /// Called in parallel with the primary iOS player fetch; only the tracking URLs are kept.
+    /// Requests tracking URLs through the authenticated WEB transport. A YouTube
+    /// web cookie uses SAPISIDHASH; the optional Bearer fallback may be rejected
+    /// for TV device-code accounts. A successful HTTP response alone does not
+    /// establish that YouTube credited the watch history event.
     public func fetchAuthenticatedTrackingURLs(videoId: String) async -> PlaybackTrackingURLs? {
         guard authToken != nil || sapisid != nil else {
             return nil
@@ -626,17 +641,6 @@ extension InnerTubeAPI {
     private func parsePlayerInfo(
         from json: [String: Any], videoId: String, fallbackPublicationDate: String? = nil
     ) throws -> PlayerInfo {
-        let videoDetails = json["videoDetails"] as? [String: Any]
-        let title = videoDetails?["title"] as? String ?? ""
-        let channelTitle = videoDetails?["author"] as? String ?? ""
-        let description = videoDetails?["shortDescription"] as? String
-        let durationStr = videoDetails?["lengthSeconds"] as? String
-        let duration = durationStr.flatMap { Double($0) }
-        let isLive = videoDetails?["isLiveContent"] as? Bool ?? false
-        let viewCount = (videoDetails?["viewCount"] as? String).flatMap { Int($0) }
-        let thumbURL = ((videoDetails?["thumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]])?
-            .last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
-
         // Stream formats
         let streamingData = json["streamingData"] as? [String: Any]
         let playabilityDict = json["playabilityStatus"] as? [String: Any]
@@ -795,20 +799,8 @@ extension InnerTubeAPI {
             return PlaybackTrackingURLs(playbackURL: playbackURL, watchtimeURL: watchtimeURL)
         }()
 
-        let publicationDate = playerPublicationDate(from: json) ?? fallbackPublicationDate
-        let video = Video(
-            id: videoId,
-            title: title,
-            channelTitle: channelTitle,
-            channelId: videoDetails?["channelId"] as? String,
-            description: description,
-            thumbnailURL: thumbURL,
-            duration: duration,
-            viewCount: viewCount,
-            publishedAt: publicationDate.flatMap(Video.parsePublicationDate),
-            publishedDateText: publicationDate,
-            isLive: isLive
-        )
+        let video = parsePlayerVideoMetadata(
+            from: json, videoId: videoId, fallbackPublicationDate: fallbackPublicationDate)
 
         guard hlsURL != nil || !formats.isEmpty else {
             throw APIError.unavailable("This video is unavailable")
@@ -827,6 +819,37 @@ extension InnerTubeAPI {
         return PlayerInfo(
             video: video, formats: formats, hlsURL: hlsURL, dashURL: dashURL, captionTracks: captionTracks,
             trackingURLs: trackingURLs, endCards: endCards)
+    }
+
+    private func parsePlayerVideoMetadata(
+        from json: [String: Any], videoId: String, fallbackPublicationDate: String? = nil
+    ) -> Video {
+        let videoDetails = json["videoDetails"] as? [String: Any]
+        let title = videoDetails?["title"] as? String ?? ""
+        let channelTitle = videoDetails?["author"] as? String ?? ""
+        let description = videoDetails?["shortDescription"] as? String
+        let durationStr = videoDetails?["lengthSeconds"] as? String
+        let duration = durationStr.flatMap { Double($0) }
+        let isLive = videoDetails?["isLiveContent"] as? Bool ?? false
+        let viewCount = (videoDetails?["viewCount"] as? String).flatMap { Int($0) }
+        let thumbURL = ((videoDetails?["thumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]])?
+            .last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
+
+        let publicationDate = playerPublicationDate(from: json) ?? fallbackPublicationDate
+        return Video(
+            id: videoId,
+            title: title,
+            channelTitle: channelTitle,
+            channelId: videoDetails?["channelId"] as? String,
+            description: description,
+            thumbnailURL: thumbURL,
+            duration: duration,
+            viewCount: viewCount,
+            publishedAt: publicationDate.flatMap(Video.parsePublicationDate),
+            publishedDateText: publicationDate,
+            isLive: isLive
+        )
+
     }
 
     private func playerPublicationDate(from json: [String: Any]) -> String? {

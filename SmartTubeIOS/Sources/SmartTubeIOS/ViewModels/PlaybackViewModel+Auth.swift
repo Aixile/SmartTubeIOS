@@ -14,6 +14,12 @@ extension PlaybackViewModel {
         let wasAuthenticated = hasAuthToken
         hasAuthToken = token != nil
         currentAuthToken = token
+        if let videoID = currentVideoId, token != nil {
+            resolveWatchHistory(videoID: videoID)
+        } else if token == nil {
+            historyTrackingTask?.cancel()
+            tracker.setTrackingURLs(nil)
+        }
         // Propagate the token to the PlaybackViewModel's own API instance so that
         // WatchtimeTracker sends authenticated watch-time pings (fixes watch history
         // not being recorded for signed-in users — GitHub issue #51).
@@ -36,7 +42,12 @@ extension PlaybackViewModel {
     /// Propagates the YouTube.com SAPISID cookie to the PlaybackViewModel's own
     /// InnerTubeAPI instance so WEB_CREATOR requests use SAPISIDHASH auth.
     public func updateSAPISID(_ sapisid: String?) {
-        Task { await api.setSAPISID(sapisid) }
+        Task {
+            await api.setSAPISID(sapisid)
+            if sapisid != nil, let videoID = currentVideoId {
+                resolveWatchHistory(videoID: videoID)
+            }
+        }
         Task { await VideoPreloadCache.shared.setSAPISID(sapisid) }
     }
 }

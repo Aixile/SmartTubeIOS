@@ -86,7 +86,14 @@ public struct HomeView: View {
         @Bindable var settingsStore = store
         VStack(spacing: 0) {
             #if os(tvOS)
-            chipBar
+            HStack(spacing: 24) {
+                chipBar
+                if selectedSection.type == .home || selectedSection.type == .recommended {
+                    TVHomeTools(topics: topicsVM, filter: $settingsStore.settings.homeVideoFilter)
+                }
+            }
+            .padding(.horizontal, TVBrowseLayout.horizontalInset)
+            .frame(height: 100)
             #else
             HomeBrowseHeader(
                 sections: visibleSections, selectedSection: selectedSection,
@@ -94,9 +101,8 @@ public struct HomeView: View {
                 filter: $settingsStore.settings.homeVideoFilter)
             #endif
             if selectedSection.type == .home || selectedSection.type == .recommended {
+                #if !os(tvOS)
                 RecommendationTopicBar(model: topicsVM)
-                #if os(tvOS)
-                HomeFiltersButton(filter: $settingsStore.settings.homeVideoFilter)
                 #endif
                 HomeFilterSummary(filter: $settingsStore.settings.homeVideoFilter)
             }
@@ -104,6 +110,12 @@ public struct HomeView: View {
             Divider()
             #endif
             contentArea
+                .feedCategorySwiping(
+                    selection: topicsVM.topics.firstIndex(where: { $0.id == topicsVM.selectedTopic?.id }).map { $0 + 1 }
+                        ?? 0,
+                    count: topicsVM.topics.count + 1,
+                    enabled: selectedSection.type == .home || selectedSection.type == .recommended
+                ) { topicsVM.selectAdjacentTopic($0) }
                 #if !os(iOS)
             .navigationDestination(item: $selectedVideo) { video in
                 #if os(macOS)
@@ -191,18 +203,33 @@ public struct HomeView: View {
         }
     }
 
+    @ViewBuilder
+    private func homeVideoGrid(videos: [Video], shorts: [Video], loadMore: @escaping () -> Void) -> some View {
+        #if os(tvOS)
+        TVHomeVideoFeed(
+            videos: videos, shorts: shorts,
+            onSelect: { video, queue in
+                selectVideo(video, from: queue)
+            }, loadMore: loadMore)
+        #else
+        VideoGridSection(videos: videos, onSelect: { selectVideo($0, from: videos) }, loadMore: loadMore)
+        #endif
+    }
+
     // MARK: - Chip bar
 
     private var chipBar: some View {
         #if os(tvOS)
-        HStack(spacing: 8) {
-            ForEach(visibleSections) { section in
-                chipButton(section: section)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 16) {
+                ForEach(visibleSections) { section in
+                    chipButton(section: section)
+                }
             }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 18)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
+        .frame(height: 90)
         .focusSection()
         .defaultFocus($focusedSection, selectedSection)
         .accessibilityElement(children: .contain)
@@ -228,22 +255,21 @@ public struct HomeView: View {
         let isFocused = focusedSection == section
         return Button(action: action) {
             Text(section.title)
-                .font(.headline)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
+                .font(.system(size: 24, weight: .semibold))
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
                 .background(
-                    (isSelected || isFocused) ? Color.primary : Color.secondary.opacity(0.15),
+                    isFocused ? Color.white : (isSelected ? Color.white.opacity(0.16) : Color.clear),
                     in: Capsule()
                 )
                 .foregroundStyle(
-                    (isSelected || isFocused)
-                        ? Color(white: colorScheme == .dark ? 0 : 1)
-                        : Color.primary
+                    isFocused ? Color.black : Color.white
                 )
                 .focusEffectDisabled()
         }
-        .buttonStyle(.borderless)
-        .scaleEffect(isFocused ? 1.12 : 1.0)
+        .buttonStyle(TVHomeNavigationButtonStyle())
+        .focusEffectDisabled()
+        .scaleEffect(isFocused ? TVBrowseLayout.focusScale : 1.0)
         .animation(.easeInOut(duration: 0.15), value: focusedSection)
         .animation(.easeInOut(duration: 0.15), value: selectedSection)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
@@ -410,19 +436,17 @@ public struct HomeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if !shortsVideos.isEmpty {
+                            #if !os(tvOS)
                             ShortsRowSection(
                                 videos: shortsVideos,
                                 onSelect: { selectVideo($0, from: shortsVideos) },
                                 accessibilityID: "home.shortsRow",
                                 loadMore: { homeVM.loadNextShortsPage() }
                             )
-                            #if os(tvOS)
-                            .focusSection()
                             #endif
                         }
-                        VideoGridSection(
-                            videos: regularVideos,
-                            onSelect: { selectVideo($0, from: regularVideos) },
+                        homeVideoGrid(
+                            videos: regularVideos, shorts: shortsVideos,
                             loadMore: { homeVM.loadMoreMerged(automatically: true) }
                         )
                         let isLoadingMore = homeVM.sections.contains { $0.isLoadingMore }
@@ -619,6 +643,7 @@ public struct HomeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if !shelfShorts.isEmpty {
+                            #if !os(tvOS)
                             ShortsRowSection(
                                 videos: shelfShorts,
                                 onSelect: { selectVideo($0, from: shelfShorts) },
@@ -641,8 +666,6 @@ public struct HomeView: View {
                                     }
                                 }
                             )
-                            #if os(tvOS)
-                            .focusSection()
                             #endif
                         }
 
@@ -659,10 +682,9 @@ public struct HomeView: View {
                             }
                             VideoRowSection(videos: group.videos, onSelect: { selectVideo($0, from: group.videos) })
                         }
-                        if !gridVideos.isEmpty {
-                            VideoGridSection(
-                                videos: gridVideos,
-                                onSelect: { selectVideo($0, from: gridVideos) },
+                        if !gridVideos.isEmpty || !shelfShorts.isEmpty {
+                            homeVideoGrid(
+                                videos: gridVideos, shorts: shelfShorts,
                                 loadMore: {
                                     // Reaching the end of the grid means the user wants
                                     // more content of ALL types — set both flags so

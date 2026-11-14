@@ -10,6 +10,14 @@ struct RecommendationTopicPicker: View {
         model.topics.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
     }
 
+    private var columns: [GridItem] {
+        #if os(tvOS)
+        Array(repeating: GridItem(.flexible(), spacing: 24), count: TVBrowseLayout.columns)
+        #else
+        [GridItem(.adaptive(minimum: 145), spacing: 10)]
+        #endif
+    }
+
     var body: some View {
         VStack(spacing: 12) {
             HStack {
@@ -22,10 +30,13 @@ struct RecommendationTopicPicker: View {
             .padding(.horizontal)
             FeedCountryButton().padding(.horizontal)
             TextField("Search topics", text: $query)
-                .textFieldStyle(.roundedBorder).padding(.horizontal)
+                #if !os(tvOS)
+            .textFieldStyle(.roundedBorder)
+                #endif
+                .padding(.horizontal)
                 .accessibilityIdentifier(AccessibilityID.Home.topicSearch)
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 10)], spacing: 10) {
+                LazyVGrid(columns: columns, spacing: 10) {
                     choice("All", id: AccessibilityID.Home.allTopics, selected: model.selectedTopic == nil) {
                         model.select(nil)
                     }
@@ -47,7 +58,12 @@ struct RecommendationTopicPicker: View {
                 }
             }
         }
+        #if os(tvOS)
+        .padding(32)
+        .frame(width: 1200, height: 820)
+        #else
         .frame(idealWidth: 600, idealHeight: 680)
+        #endif
         .accessibilityIdentifier(AccessibilityID.Home.topicPicker)
         #if os(iOS)
         .presentationDetents([.large])

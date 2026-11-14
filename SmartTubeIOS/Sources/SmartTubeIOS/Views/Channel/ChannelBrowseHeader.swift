@@ -13,14 +13,28 @@ struct ChannelBrowseHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Videos").font(.headline)
-                    Text(filter.isActive ? "\(matchingCount) of \(loadedCount) videos" : "\(matchingCount) videos")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier(AccessibilityID.Channel.resultCount)
+                Menu {
+                    Picker("Video type", selection: $filter.kind) {
+                        ForEach(ChannelVideoFilter.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(filter.kind == .all ? "Videos" : filter.kind.rawValue).font(.headline)
+                            Image(systemName: AppSymbol.chevronDown).font(.caption.weight(.semibold))
+                        }
+                        Text(filter.isActive ? "\(matchingCount) of \(loadedCount) videos" : "\(matchingCount) videos")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier(AccessibilityID.Channel.resultCount)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: BrowseHeaderLayout.controlSize, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Channel video type")
+                .accessibilityValue(filter.kind.rawValue)
+                .accessibilityIdentifier(AccessibilityID.Channel.contentMenu)
                 searchButton
                 sortMenu
                 filtersButton

@@ -21,7 +21,7 @@ struct FeedCountryButton: View {
     }
 }
 
-private struct FeedCountryPicker: View {
+struct FeedCountryPicker: View {
     @Environment(SettingsStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
@@ -47,7 +47,10 @@ private struct FeedCountryPicker: View {
                 .font(.footnote).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
             TextField("Search countries", text: $query)
-                .textFieldStyle(.roundedBorder).padding(.horizontal)
+                #if !os(tvOS)
+            .textFieldStyle(.roundedBorder)
+                #endif
+                .padding(.horizontal)
                 .accessibilityIdentifier(AccessibilityID.FeedCountry.search)
             List(countries, id: \.self) { code in
                 Button {
@@ -70,7 +73,12 @@ private struct FeedCountryPicker: View {
                 }
             }
         }
+        #if os(tvOS)
+        .padding(32)
+        .frame(width: 1100, height: 820)
+        #else
         .frame(idealWidth: 520, idealHeight: 680)
+        #endif
         .accessibilityIdentifier(AccessibilityID.FeedCountry.picker)
         #if os(iOS)
         .presentationDetents([.large])

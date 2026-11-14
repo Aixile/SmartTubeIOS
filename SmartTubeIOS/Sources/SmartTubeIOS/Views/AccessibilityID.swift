@@ -1,9 +1,52 @@
 enum AccessibilityID {
+    enum TVPlayerOptions {
+        static let returnToVideo = "player.channel.returnToVideo"
+        static let automaticChoice = "auto"
+        static let offChoice = "off"
+        static let menu = "player.moreMenu"
+        static let quality = "player.qualityPicker"
+        static let speed = "player.speedPicker"
+        static let sleepTimer = "player.sleepTimerPicker"
+        static let captions = "player.captionPicker"
+        static let audio = "player.audioTrackPicker"
+        static let description = "player.descriptionPanel"
+        static let comments = "player.commentsPanel"
+        static func row(_ name: String) -> String {
+            name == "statsForNerds" ? "\(menu).statsForNerds" : "\(menu).\(name)Row"
+        }
+        static func back(_ panel: String, root: Bool) -> String { root ? "\(menu).cancel" : "\(panel).back" }
+        static func scroll(_ panel: String) -> String { "\(panel).scrollView" }
+        static func choice(_ panel: String, _ id: String) -> String {
+            if panel == captions, id != offChoice { return "\(panel).track.\(id)" }
+            if panel == audio, id != automaticChoice { return "\(panel).track.\(id)" }
+            return "\(panel).\(id)"
+        }
+    }
+
+    enum TVBrowse {
+        static let sidebar = "tvBrowse.sidebar"
+        static let region = "tvBrowse.region"
+        static let shelves = "tvBrowse.shelves"
+        static let refresh = "tvBrowse.refresh"
+        static let loadMore = "tvBrowse.loadMore"
+        static func destination(_ id: String) -> String { "tvBrowse.destination.\(id)" }
+    }
+    enum TVSettings {
+        static let view = "settings.tv"
+        static let categories = "settings.tv.categories"
+        static func category(_ name: String) -> String { "settings.tv.category.\(name)" }
+        static func row(_ name: String) -> String { "settings.tv.row.\(name)" }
+        static func picker(_ name: String) -> String { "settings.tv.picker.\(name)" }
+    }
+
     enum Settings {
         static let originalTitles = "settings.preferOriginalTitlesToggle"
     }
 
     enum VideoCard {
+        static let title = "video.card.title"
+        static let channel = "video.card.channelName"
+        static let viewCount = "video.card.viewCount"
         static let uploadTime = "video.card.uploadTime"
     }
 
@@ -19,7 +62,12 @@ enum AccessibilityID {
     }
 
     enum Player {
+        static let skipSegment = "player.skipSegment"
         static let rotateOrientation = "player.rotateOrientationButton"
+        static let currentTime = "player.currentTimeLabel"
+        static let duration = "player.durationLabel"
+        static let previousChapter = "player.prevChapterBtn"
+        static let nextChapter = "player.nextChapterBtn"
         static let channel = "player.channelName"
         static let publicationDate = "player.publicationDate"
         static let viewCount = "player.viewCount"
@@ -31,6 +79,7 @@ enum AccessibilityID {
     }
 
     enum Channel {
+        static let contentMenu = "channel.contentMenu"
         static let browseHeader = "channel.browseHeader"
         static let resultCount = "channel.resultCount"
         static let filterSummary = "channel.filterSummary"

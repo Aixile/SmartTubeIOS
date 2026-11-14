@@ -94,6 +94,8 @@ public actor VideoPreloadCache {
     // MARK: - Sub-caches (keyed by videoId)
 
     private var playerInfoCache: [String: CacheEntry<PlayerInfo>] = [:]
+    private var browseMetadataCache: [String: CacheEntry<Video>] = [:]
+    private var browseMetadataTasks: [String: Task<Video?, Never>] = [:]
     private var trackingCache: [String: CacheEntry<PlaybackTrackingURLs?>] = [:]
     private var nextInfoCache: [String: CacheEntry<NextInfo>] = [:]
     private var endCardsCache: [String: CacheEntry<[EndCard]>] = [:]
@@ -305,9 +307,11 @@ public actor VideoPreloadCache {
     // MARK: - Public: in-flight coalescing
 
     /// Returns a shared Task that resolves to the player info for `videoId`.
+    /// Fresh cached results are reused without consuming playback's cached data.
     /// If a fetch is already in-flight (from a concurrent prefetch or live load),
     /// the existing Task is returned — no duplicate network request is made.
     public func getOrFetchPlayerInfo(videoId: String) -> Task<PlayerInfo?, Never> {
+        if let cached = fresh(playerInfoCache[videoId]) { return Task { cached } }
         if let existing = inFlightPlayerFetches[videoId] {
             cacheLog.notice("[coalesce] returning existing in-flight task for \(videoId, privacy: .public)")
             return existing
@@ -315,10 +319,33 @@ public actor VideoPreloadCache {
         cacheLog.notice("[coalesce] creating new in-flight task for \(videoId, privacy: .public)")
         let task = Task<PlayerInfo?, Never>(priority: .userInitiated) {
             let result = try? await self.api.fetchPlayerInfo(videoId: videoId)
+            if let result { self.store(playerInfo: result, for: videoId) }
             self.inFlightPlayerFetches.removeValue(forKey: videoId)
             return result
         }
         inFlightPlayerFetches[videoId] = task
+        return task
+    }
+
+    /// Fills sparse browse cards without depending on stream extraction succeeding.
+    public func getOrFetchVideoMetadata(videoId: String) -> Task<Video?, Never> {
+        if let cached = fresh(browseMetadataCache[videoId]) { return Task { cached } }
+        if let player = fresh(playerInfoCache[videoId]), player.video.publicationLabel != nil,
+            player.video.viewCount != nil
+        {
+            return Task { player.video }
+        }
+        if let existing = browseMetadataTasks[videoId] { return existing }
+        let task = Task<Video?, Never>(priority: .utility) {
+            let video = try? await self.api.fetchVideoMetadata(videoId: videoId)
+            if let video {
+                self.browseMetadataCache[videoId] = CacheEntry(value: video, storedAt: .init(), ttl: Self.nextInfoTTL)
+                self.touch(videoId)
+            }
+            self.browseMetadataTasks.removeValue(forKey: videoId)
+            return video
+        }
+        browseMetadataTasks[videoId] = task
         return task
     }
 
@@ -603,6 +630,7 @@ public actor VideoPreloadCache {
                 "[lru] EVICT \(evict, privacy: .public) — cache full (\(Self.maxVideoEntries, privacy: .public) entries)"
             )
             playerInfoCache.removeValue(forKey: evict)
+            browseMetadataCache.removeValue(forKey: evict)
             trackingCache.removeValue(forKey: evict)
             nextInfoCache.removeValue(forKey: evict)
             endCardsCache.removeValue(forKey: evict)

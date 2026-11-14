@@ -9,7 +9,11 @@ extension InnerTubeAPI {
 
     private static let channelVideosParameters = "EgZ2aWRlb3PyBgQKAjoA"
 
-    public func fetchChannel(channelId: String) async throws -> (channel: Channel, videos: VideoGroup) {
+    public func fetchChannel(
+        channelId: String, source: ChannelVideoSource = .uploads
+    ) async throws -> (
+        channel: Channel, videos: VideoGroup
+    ) {
         // @handle strings are not valid browseIds — resolve to the real UC… channel ID first.
         let resolvedId: String
         if channelId.hasPrefix("@") {
@@ -26,7 +30,9 @@ extension InnerTubeAPI {
         body["params"] = Self.channelVideosParameters
         tubeLog.notice("fetchChannel browseId=\(resolvedId, privacy: .public)")
         let data = try await post(endpoint: "browse", body: body)
-        return try parseChannel(from: data, channelId: resolvedId)
+        let result = try parseChannel(from: data, channelId: resolvedId)
+        guard source == .streams else { return result }
+        return (result.0, try await channelStreams(from: data, channelId: result.0.id))
     }
 
     /// Lightweight channel thumbnail fetch.
@@ -63,7 +69,46 @@ extension InnerTubeAPI {
         return try parseVideoGroup(from: data, title: nil, includeMembersOnly: true)
     }
 
+    public func fetchChannelStreams(channelId: String, continuationToken: String? = nil) async throws -> VideoGroup {
+        guard let continuationToken else {
+            return try await fetchChannel(channelId: channelId, source: .streams).videos
+        }
+        let body = makeBody(client: webClientContext, continuationToken: continuationToken)
+        let data = try await post(endpoint: "browse", body: body)
+        return try parseVideoGroup(from: data, title: nil, includeMembersOnly: true)
+    }
+
     // MARK: - Private channel helpers
+
+    private func channelStreams(from data: [String: Any], channelId: String) async throws -> VideoGroup {
+        let contents = data["contents"] as? [String: Any]
+        let renderer =
+            contents?["twoColumnBrowseResultsRenderer"] as? [String: Any]
+            ?? contents?["singleColumnBrowseResultsRenderer"] as? [String: Any]
+        let tabs = renderer?["tabs"] as? [[String: Any]] ?? []
+        for item in tabs {
+            guard let tab = item["tabRenderer"] as? [String: Any] else { continue }
+            let endpoint = tab["endpoint"] as? [String: Any] ?? [:]
+            let browse = endpoint["browseEndpoint"] as? [String: Any] ?? [:]
+            let metadata = endpoint["commandMetadata"] as? [String: Any]
+            let web = metadata?["webCommandMetadata"] as? [String: Any]
+            let path =
+                (web?["url"] as? String ?? browse["canonicalBaseUrl"] as? String ?? "")
+                .split(separator: "?").first.map(String.init) ?? ""
+            guard path.hasSuffix("/streams") || tab["title"] as? String == "Live" else { continue }
+            if tab["selected"] as? Bool == true {
+                return try parseVideoGroup(from: data, title: nil, includeMembersOnly: true)
+            }
+            guard let params = browse["params"] as? String else { return VideoGroup(videos: []) }
+            var body = makeBody(client: webClientContext)
+            body["browseId"] = browse["browseId"] as? String ?? channelId
+            body["params"] = params
+            let streams = try await post(endpoint: "browse", body: body)
+            return try parseVideoGroup(from: streams, title: nil, includeMembersOnly: true)
+        }
+        // A channel without a Live tab has no stream archive, not another uploads page.
+        return VideoGroup(videos: [])
+    }
 
     /// Resolves a YouTube `@handle` to the canonical `UC…` channel ID using the
     /// InnerTube `navigation/resolve_url` endpoint.

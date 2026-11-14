@@ -326,7 +326,7 @@ public actor InnerTubeAPI {
     // MARK: - Auth
 
     public func setAuthToken(_ token: String?) {
-        let msg = token != nil ? "token(\(token!.prefix(8))…)" : "nil"
+        let msg = token != nil ? "present" : "nil"
         tubeLog.notice("setAuthToken: \(msg, privacy: .public)")
         self.authToken = token
     }

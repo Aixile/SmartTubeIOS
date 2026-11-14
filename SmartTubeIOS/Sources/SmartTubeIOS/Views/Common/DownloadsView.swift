@@ -49,6 +49,7 @@ struct DownloadsView: View {
                                 playerState.play(video: entry.video)
                             }
                             .accessibilityIdentifier("downloads.videoRow.\(entry.videoId)")
+                            .excludesFeedCategorySwiping()
                     }
                     .onDelete { indexSet in
                         let sorted = downloadStore.entries.sorted { $0.downloadedAt > $1.downloadedAt }

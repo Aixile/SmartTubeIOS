@@ -6,6 +6,7 @@ import Observation
 public final class ChannelViewModel {
     public private(set) var channel: Channel?
     public private(set) var videos: [Video] = []
+    public private(set) var source: ChannelVideoSource = .uploads
     public private(set) var isLoading = false
     public private(set) var nextPageToken: String?
     public var error: Error?
@@ -27,7 +28,7 @@ public final class ChannelViewModel {
         for task in hideObserverTasks { task.cancel() }
     }
 
-    public func load(channelId: String) {
+    public func load(channelId: String, source: ChannelVideoSource = .uploads) {
         request?.cancel()
         generation += 1
         let currentGeneration = generation
@@ -37,11 +38,14 @@ public final class ChannelViewModel {
         loadedTokens.removeAll()
         if channel?.id != channelId {
             channel = nil
+        }
+        if channel == nil || self.source != source {
             videos = []
         }
+        self.source = source
         request = Task { [weak self, api] in
             do {
-                let (channel, group) = try await api.fetchChannel(channelId: channelId)
+                let (channel, group) = try await api.fetchChannel(channelId: channelId, source: source)
                 guard let self, !Task.isCancelled, generation == currentGeneration else { return }
                 self.channel = channel
                 var seen: Set<String> = []
@@ -63,9 +67,13 @@ public final class ChannelViewModel {
         isLoading = true
         error = nil
         let currentGeneration = generation
+        let currentSource = source
         request = Task { [weak self, api] in
             do {
-                let group = try await api.fetchChannelVideos(channelId: id, continuationToken: token)
+                let group =
+                    currentSource == .streams
+                    ? try await api.fetchChannelStreams(channelId: id, continuationToken: token)
+                    : try await api.fetchChannelVideos(channelId: id, continuationToken: token)
                 guard let self, !Task.isCancelled, generation == currentGeneration else { return }
                 var seen = Set(videos.map(\.id))
                 videos.append(contentsOf: group.videos.filter { seen.insert($0.id).inserted })

@@ -29,7 +29,11 @@ public struct SettingsView: View {
             if let pinHash = store.settings.settingsPINHash, !isUnlocked {
                 SettingsPINLockView(expectedHash: pinHash) { isUnlocked = true }
             } else {
+                #if os(tvOS)
+                TVSettingsView()
+                #else
                 settingsForm
+                #endif
             }
         }
         .onDisappear {
@@ -479,7 +483,7 @@ public struct SettingsView: View {
 // MARK: - GitHubQRView (tvOS)
 
 #if os(tvOS)
-private struct GitHubQRView: View {
+struct GitHubQRView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let githubURL = "https://github.com/milika/SmartTubeIOS"

@@ -8,6 +8,8 @@ import SwiftUI
 
 public struct ChannelView: View {
     public let channelId: String
+    private let onReturn: (() -> Void)?
+    @Environment(\.dismiss) private var dismiss
     @State private var vm = ChannelViewModel()
     @State private var selectedVideo: Video?
     @State private var shortsPresentation: ShortsPresentation?
@@ -16,6 +18,9 @@ public struct ChannelView: View {
     @State private var showsFilters = false
     @State private var loadedChannelId: String?
     @State private var isFollowedLocally = false
+    @State private var subscription = ChannelSubscriptionViewModel()
+    @State private var showsSubscriptionError = false
+    @State private var confirmsUnsubscribe = false
     private let history = LocalWatchHistoryStore.shared
     @Environment(SettingsStore.self) private var store
     @Environment(AuthService.self) private var auth
@@ -25,12 +30,25 @@ public struct ChannelView: View {
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
 
-    public init(channelId: String) {
+    public init(channelId: String, onReturn: (() -> Void)? = nil) {
         self.channelId = channelId
+        self.onReturn = onReturn
     }
 
     public var body: some View {
         Group {
+            #if os(tvOS)
+            TVChannelBrowseView(
+                channel: vm.channel, videos: filteredVideos, loadedCount: vm.videos.count,
+                filter: $filter, isLoading: vm.isLoading, hasMore: vm.hasMore,
+                canLoadMore: vm.error == nil,
+                followTitle: followTitle,
+                followEnabled: !subscription.isLoading && !subscription.isUpdating && vm.channel != nil,
+                backTitle: onReturn == nil ? "Back" : "Return to video",
+                onBack: { if let onReturn { onReturn() } else { dismiss() } },
+                onSelect: { selectedVideo = $0 }, onLoadMore: { vm.loadMore() },
+                onFollow: followChannel)
+            #else
             if vm.isLoading && vm.channel == nil {
                 ProgressView("Loading channel…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -38,19 +56,42 @@ public struct ChannelView: View {
             } else {
                 content
             }
+            #endif
         }
+        #if os(tvOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
         .navigationTitle(vm.channel?.title ?? "Channel")
         .task(id: channelId) {
             guard loadedChannelId != channelId else { return }
             vm = ChannelViewModel(api: api)
             loadedChannelId = channelId
-            vm.load(channelId: channelId)
+            vm.load(channelId: channelId, source: filter.kind.source)
             await vm.waitForCurrentRequest()
         }
         .sheet(isPresented: $showsFilters) { ChannelFiltersSheet(filter: $filter) }
-        .task(id: vm.channel?.id) {
+        .onChange(of: filter.kind.source) { _, source in
+            vm.load(channelId: channelId, source: source)
+        }
+        .task(id: "\(vm.channel?.id ?? "")-\(auth.isSignedIn)") {
             guard let id = vm.channel?.id else { return }
-            isFollowedLocally = await LocalSubscriptionStore.shared.isFollowing(id)
+            if auth.isSignedIn {
+                subscription = ChannelSubscriptionViewModel(api: api)
+                await subscription.load(channelId: id)
+            } else {
+                isFollowedLocally = await LocalSubscriptionStore.shared.isFollowing(id)
+            }
+        }
+        .alert("Subscription could not be updated", isPresented: $showsSubscriptionError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(subscription.errorMessage ?? "Please try again.")
+        }
+        .confirmationDialog(
+            "Unsubscribe from this channel?", isPresented: $confirmsUnsubscribe, titleVisibility: .visible
+        ) {
+            Button("Unsubscribe", role: .destructive) { updateYouTubeSubscription() }
+            Button("Cancel", role: .cancel) {}
         }
         #if !os(iOS) && !os(macOS)
         .fullScreenCover(item: $selectedVideo) { video in
@@ -79,13 +120,14 @@ public struct ChannelView: View {
             presenting: vm.error
         ) { _ in
             Button("Retry") {
-                if vm.hasMore { vm.loadMore() } else { vm.load(channelId: channelId) }
+                if vm.hasMore { vm.loadMore() } else { vm.load(channelId: channelId, source: filter.kind.source) }
             }
             Button("Dismiss", role: .cancel) {}
         } message: { err in
             Text(err.localizedDescription)
         }
         .toolbar {
+            #if !os(tvOS)
             if let channel = vm.channel {
                 #if os(macOS)
                 ToolbarItem(placement: .automatic) {
@@ -116,6 +158,7 @@ public struct ChannelView: View {
                 }
                 #endif
             }
+            #endif
         }
     }
 
@@ -148,7 +191,7 @@ public struct ChannelView: View {
             }
         }
         .refreshable {
-            vm.load(channelId: channelId)
+            vm.load(channelId: channelId, source: filter.kind.source)
             await vm.waitForCurrentRequest()
         }
         #if os(iOS)
@@ -185,7 +228,7 @@ public struct ChannelView: View {
     private var filteredVideos: [Video] {
         filter.apply(
             to: vm.videos, hideShorts: store.settings.hideShorts, watchedThreshold: store.settings.hideWatchedThreshold,
-            watchedVideoIDs: Set(history.entries.map { $0.video.id }))
+            watchedVideoIDs: Set(history.entries.map { $0.video.id }), source: vm.source)
     }
 
     // MARK: - Grid layouts
@@ -319,22 +362,39 @@ public struct ChannelView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
-            if !auth.isSignedIn {
-                Button {
-                    Task { await toggleFollow(channel) }
-                } label: {
-                    Label(
-                        isFollowedLocally ? "Unfollow" : "Follow",
-                        systemImage: isFollowedLocally ? "bell.slash" : "bell"
-                    )
-                }
+            Button(action: followChannel) { Text(followTitle) }
                 .buttonStyle(.bordered)
+                .disabled(subscription.isLoading || subscription.isUpdating)
                 .accessibilityIdentifier(AccessibilityID.Channel.followButton)
-            }
         }
         .padding()
         .background(.background)
         .accessibilityIdentifier(AccessibilityID.Channel.header)
+    }
+
+    private var followTitle: String {
+        if auth.isSignedIn {
+            if subscription.isLoading { return "Checking…" }
+            if subscription.isUpdating { return "Updating…" }
+            return subscription.isSubscribed == true ? "Following" : "Follow channel"
+        }
+        return isFollowedLocally ? "Unfollow" : "Follow channel"
+    }
+
+    private func followChannel() {
+        guard let channel = vm.channel else { return }
+        if auth.isSignedIn {
+            if subscription.isSubscribed == true { confirmsUnsubscribe = true } else { updateYouTubeSubscription() }
+        } else {
+            Task { await toggleFollow(channel) }
+        }
+    }
+
+    private func updateYouTubeSubscription() {
+        Task {
+            await subscription.toggle()
+            showsSubscriptionError = subscription.errorMessage != nil
+        }
     }
 
     private func toggleFollow(_ channel: Channel) async {

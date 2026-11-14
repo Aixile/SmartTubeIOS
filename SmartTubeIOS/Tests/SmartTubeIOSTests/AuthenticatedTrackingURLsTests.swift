@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 
+@testable import SmartTubeIOS
 @testable import SmartTubeIOSCore
 
 // MARK: - AuthenticatedTrackingURLsTests
@@ -105,6 +106,62 @@ struct AuthenticatedTrackingURLsTests {
         config.protocolClasses = [StubURLProtocol.self]
         let session = URLSession(configuration: config)
         return InnerTubeAPI(authToken: authToken, session: session)
+    }
+
+    private func historyResponse() -> Data {
+        Data(
+            #"{"playabilityStatus":{"status":"UNPLAYABLE"},"playbackTracking":{"videostatsPlaybackUrl":{"baseUrl":"https://www.youtube.com/api/stats/playback?ei=E&vm=V&of=O"},"videostatsWatchtimeUrl":{"baseUrl":"https://www.youtube.com/api/stats/watchtime?ei=E&vm=V&of=O"}}}"#
+                .utf8)
+    }
+
+    @Test("History can use an authenticated TV response without playable streams")
+    func historyDoesNotRequirePlayableStreams() async {
+        StubURLProtocol.responses = ["youtubei.googleapis.com/": (200, historyResponse())]
+        StubURLProtocol.capturedHeaders = [:]
+        let urls = await makeAPI().fetchHistoryTrackingURLs(videoId: "testvid123")
+        #expect(InnerTubeAPI.trackingSession(from: urls) != nil)
+        #expect(StubURLProtocol.capturedHeaders["youtubei.googleapis.com/"]?["Authorization"] == "Bearer fake-token")
+    }
+
+    @Test("History tries the web session when TV omits tracking")
+    func historyFallsBackFromTV() async {
+        StubURLProtocol.responses = [
+            "youtube.com/": (200, Data("{}".utf8)),
+            "youtubei.googleapis.com/": (200, Data("{}".utf8)),
+            "youtube.com/youtubei/v1/player": (200, historyResponse()),
+        ]
+        let urls = await makeAPI().fetchHistoryTrackingURLs(videoId: "testvid123")
+        #expect(InnerTubeAPI.trackingSession(from: urls) != nil)
+    }
+
+    @Test("Signed-out history does not request anonymous tracking")
+    func historyRequiresAccount() async {
+        StubURLProtocol.capturedURLs = [:]
+        let urls = await makeAPI(authToken: nil).fetchHistoryTrackingURLs(videoId: "testvid123")
+        #expect(urls == nil)
+        #expect(StubURLProtocol.capturedURLs.isEmpty)
+    }
+
+    @MainActor
+    @Test("Native playback reports history without waiting for recommendations or stream loading")
+    func nativeHistoryIndependentOfMetadata() async {
+        StubURLProtocol.responses = [
+            "youtubei.googleapis.com/": (200, historyResponse()),
+            "/api/stats/playback": (204, Data()),
+            "/api/stats/watchtime": (204, Data()),
+        ]
+        StubURLProtocol.capturedURLs = [:]
+        let vm = PlaybackViewModel(api: makeAPI())
+        vm.currentVideo = Video(id: "testvid123", title: "Test", channelTitle: "Test")
+        vm.currentAuthToken = "fake-token"
+        vm.currentTime = 10
+        vm.duration = 1000
+        _ = vm.tracker.transition(to: "testvid123", cpn: "CPN", flushPosition: 0, flushDuration: 0)
+        vm.resolveWatchHistory(videoID: "testvid123")
+        await vm.historyTrackingTask?.value
+        #expect(StubURLProtocol.capturedURLs["/api/stats/playback"] != nil)
+        #expect(StubURLProtocol.capturedURLs["/api/stats/watchtime"] != nil)
+        #expect(StubURLProtocol.capturedURLs.keys.contains { $0.contains("/next") } == false)
     }
 
     // MARK: - Existing-shape tests (updated for new endpoint)

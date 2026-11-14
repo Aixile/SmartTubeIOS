@@ -248,7 +248,7 @@ struct VideoGridSection: View {
             // invisible — the focus engine cannot traverse cells that have not
             // been laid out yet. Use LazyVStack + HStack rows (4 per row) instead,
             // which is the same approach BrowseView.content already uses on tvOS.
-            let columnCount = 4
+            let columnCount = TVBrowseLayout.columns
             LazyVStack(alignment: .leading, spacing: videoGridRowSpacing) {
                 ForEach(Array(stride(from: 0, to: videos.count, by: columnCount)), id: \.self) { startIdx in
                     let rowVideos = Array(videos[startIdx..<min(startIdx + columnCount, videos.count)])
@@ -270,7 +270,7 @@ struct VideoGridSection: View {
                     }
                 }
             }
-            .padding(.horizontal, 0)
+            .padding(.horizontal, TVBrowseLayout.horizontalInset)
             .padding(.vertical, 8)
             #if os(tvOS)
             .focusSection()

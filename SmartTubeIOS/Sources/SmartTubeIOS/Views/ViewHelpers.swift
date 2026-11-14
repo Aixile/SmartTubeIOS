@@ -28,15 +28,26 @@ enum BrowseHeaderLayout {
     static let controlSize: CGFloat = 44
 }
 
-/// tvOS: fixed 4 columns (flexible) — predictable across all TV sizes.
+/// TV cards need room for readable titles and a focus outline from couch distance.
 #if os(tvOS)
-let videoGridColumns = [
-    GridItem(.flexible(), spacing: 40),
-    GridItem(.flexible(), spacing: 40),
-    GridItem(.flexible(), spacing: 40),
-    GridItem(.flexible(), spacing: 40),
-]
+enum TVBrowseLayout {
+    static let columns = 3
+    static let horizontalInset: CGFloat = 56
+    static let cornerRadius: CGFloat = 16
+    static let focusScale: CGFloat = 1.025
+    static let sidebarWidth: CGFloat = 272
+    static let shelfCardWidth: CGFloat = 560
+    static let thumbnailAspectRatio: CGFloat = 16 / 9
+    static let cardMetadataHeight: CGFloat = 224
+    static let shelfVerticalInset: CGFloat = 20
+    static let shelfHeight = shelfCardWidth / thumbnailAspectRatio + cardMetadataHeight + shelfVerticalInset * 2
+    static let brandGradient = LinearGradient(
+        colors: [Color(red: 0.62, green: 0.42, blue: 1), Color(red: 0.32, green: 0.36, blue: 0.95)],
+        startPoint: .topLeading, endPoint: .bottomTrailing)
+}
 let videoGridRowSpacing: CGFloat = 40
+let videoGridColumns = Array(
+    repeating: GridItem(.flexible(), spacing: videoGridRowSpacing), count: TVBrowseLayout.columns)
 #else
 let videoGridRowSpacing: CGFloat = 12
 
@@ -127,11 +138,21 @@ struct DownloadAlertItem: Identifiable {
 // Use these constants instead of raw strings in Image(systemName:) and Label(..., systemImage:).
 
 enum AppSymbol {
+    static let ellipsis = "ellipsis"
     // MARK: - Navigation tabs
     static let home = "house.fill"
+    static let subscriptions = "play.rectangle.on.rectangle"
+    static let news = "newspaper"
+    static let gaming = "gamecontroller"
+    static let music = "music.note"
+    static let live = "dot.radiowaves.left.and.right"
+    static let sports = "sportscourt"
+    static let refresh = "arrow.clockwise"
     static let search = "magnifyingglass"
     static let library = "square.stack.fill"
     static let settings = "gearshape.fill"
+    static let sponsorBlock = "forward.frame.fill"
+    static let skipSegment = "forward.fill"
 
     // MARK: - Navigation / chevrons
     static let chevronLeft = "chevron.left"
@@ -144,6 +165,16 @@ enum AppSymbol {
     static let sort = "arrow.up.arrow.down"
     static let grouping = "rectangle.3.group"
     static let membersOnly = "lock.fill"
+
+    static let playbackSpeed = "speedometer"
+    static let videoQuality = "film.stack"
+    static let captions = "captions.bubble"
+    static let waveform = "waveform"
+    static let sleepTimer = "moon.zzz"
+    static let shuffle = "shuffle"
+    static let descriptionText = "text.alignleft"
+    static let comments = "bubble.left.and.bubble.right"
+    static let statistics = "chart.bar.xaxis"
 
     // MARK: - Playback controls
     static let play = "play.fill"

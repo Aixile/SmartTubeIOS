@@ -39,44 +39,52 @@ extension PlayerView {
     @ViewBuilder var overlayStack: some View {
         if showMoreMenu {
             moreMenuOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(playerOptionsTransition)
                 .animation(.easeOut(duration: 0.2), value: showMoreMenu)
         }
         if showSpeedPicker {
             speedPickerOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(playerOptionsTransition)
                 .animation(.easeOut(duration: 0.2), value: showSpeedPicker)
         }
         if showQualityPicker {
             qualityPickerOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(playerOptionsTransition)
                 .animation(.easeOut(duration: 0.2), value: showQualityPicker)
         }
         if showCaptionPicker {
             captionPickerOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(playerOptionsTransition)
                 .animation(.easeOut(duration: 0.2), value: showCaptionPicker)
         }
         if showAudioTrackPicker {
             audioTrackPickerOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(playerOptionsTransition)
                 .animation(.easeOut(duration: 0.2), value: showAudioTrackPicker)
         }
         if showSleepTimerPicker {
             sleepTimerPickerOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(playerOptionsTransition)
                 .animation(.easeOut(duration: 0.2), value: showSleepTimerPicker)
         }
         if showDescriptionSheet {
             descriptionOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(playerOptionsTransition)
                 .animation(.easeOut(duration: 0.2), value: showDescriptionSheet)
         }
         if showCommentsSheet {
             commentsOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(playerOptionsTransition)
                 .animation(.easeOut(duration: 0.2), value: showCommentsSheet)
         }
+    }
+
+    private var playerOptionsTransition: AnyTransition {
+        #if os(tvOS)
+        .move(edge: .trailing).combined(with: .opacity)
+        #else
+        .move(edge: .bottom).combined(with: .opacity)
+        #endif
     }
 
     // MARK: - More menu overlay
@@ -84,12 +92,15 @@ extension PlayerView {
     /// Pure-SwiftUI bottom sheet combining all top-bar controls + Share/Download.
     /// Rendered inside the player's ZStack so no UIKit sheet presentation
     /// fires onDisappear and teardowns the action sheet mid-animation.
-    var moreMenuOverlay: some View {
+    @ViewBuilder var moreMenuOverlay: some View {
+        #if os(tvOS)
+        tvOptionsOverlay
+        #else
         let currentVideo = vm.videoDetails(fallback: video)
-        menuLog.notice(
+        let _ = menuLog.notice(
             "[moreMenu] rendering — video=\(currentVideo.id) availableFormats=\(vm.availableFormats.count) isSignedIn=\(authService.isSignedIn)"
         )
-        return ZStack(alignment: .bottom) {
+        ZStack(alignment: .bottom) {
             Color.black.opacity(0.5)
                 .ignoresSafeArea()
                 .onTapGesture {
@@ -153,6 +164,7 @@ extension PlayerView {
         .ignoresSafeArea()
         #if os(tvOS)
         .focusScope(moreMenuNamespace)
+        #endif
         #endif
     }
 
@@ -226,10 +238,13 @@ extension PlayerView {
 
     // MARK: - Description overlay
 
-    var descriptionOverlay: some View {
+    @ViewBuilder var descriptionOverlay: some View {
+        #if os(tvOS)
+        tvDescriptionOverlay
+        #else
         let currentVideo = vm.videoDetails(fallback: video)
         let description = currentVideo.description ?? ""
-        return ZStack(alignment: .bottom) {
+        ZStack(alignment: .bottom) {
             Color.black.opacity(0.5)
                 .ignoresSafeArea()
                 .onTapGesture { showDescriptionSheet = false }
@@ -293,6 +308,7 @@ extension PlayerView {
             .padding(.bottom, 8)
         }
         .ignoresSafeArea()
+        #endif
     }
 
     func descriptionAttributedString(_ string: String) -> AttributedString {
@@ -322,14 +338,9 @@ extension PlayerView {
 
     // MARK: - Comments overlay
 
-    var commentsOverlay: some View {
+    @ViewBuilder var commentsOverlay: some View {
         #if os(tvOS)
-        CommentsOverlayView(
-            comments: vm.comments.comments,
-            isLoading: vm.comments.isLoading,
-            onDismiss: { showCommentsSheet = false },
-            focusNamespace: commentsOverlayNamespace
-        )
+        tvCommentsOverlay
         #else
         CommentsOverlayView(
             comments: vm.comments.comments,
