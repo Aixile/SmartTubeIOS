@@ -22,6 +22,6 @@ The BrightTube TestFlight workflow on `master` exports signed iOS/iPadOS and tvO
 ### One-time configuration
 
 1. Register `io.github.aixile.brighttube`, `io.github.aixile.brighttube.SafariExtension`, `io.github.aixile.brighttube.shareextension`, and `io.github.aixile.brighttube.downloadwidget` with Apple Developer team `654S6DYXS8`. Add App Store Match profiles for all four iOS targets and for the tvOS app in the private signing repository. The workflow reads those profiles with Fastlane Match.
-2. Have a repository admin create the `brighttube-release` GitHub Actions environment. Limit it to deployments from the `master` branch before adding credentials. Review release workflow changes before merging them to `master`.
+2. Have a repository admin create the `brighttube-release` GitHub Actions environment. Limit it to deployments from `master` and require pull request reviews for changes to `master` before adding credentials.
 3. Add `MATCH_GIT_PRIVATE_KEY` (a dedicated read-only deploy key for the private signing repository) and `MATCH_PASSWORD` to that environment.
 4. To enable uploads, add `ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_KEY_P8` (the full key contents) for an App Store Connect key authorized to upload BrightTube builds.
