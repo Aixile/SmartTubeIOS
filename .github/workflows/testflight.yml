@@ -19,7 +19,7 @@ jobs:
   build:
     if: github.ref == 'refs/heads/master'
     name: Signed ${{ matrix.platform }} build
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 45
     environment: brighttube-release
     strategy:
