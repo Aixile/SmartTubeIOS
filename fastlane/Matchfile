@@ -1,0 +1,5 @@
+git_url("git@github.com:jerryli27/apl_cred.git")
+git_branch("main")
+storage_mode("git")
+type("appstore")
+readonly(true)

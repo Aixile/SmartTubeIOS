@@ -1,0 +1,80 @@
+name: BrightTube TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Upload the signed builds to TestFlight
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brighttube-testflight
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/master'
+    name: Signed ${{ matrix.platform }} build
+    runs-on: macos-26
+    timeout-minutes: 45
+    environment: brighttube-release
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ios, tvos]
+    env:
+      BUNDLE_GEMFILE: ${{ github.workspace }}/fastlane/Gemfile
+      FASTLANE_SKIP_UPDATE_CHECK: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Xcode
+        run: xcodebuild -version
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+      - name: Sign and export
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+          UPLOAD: ${{ inputs.upload }}
+          MATCH_GIT_PRIVATE_KEY: ${{ secrets.MATCH_GIT_PRIVATE_KEY }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          ASC_KEY_ID: ${{ inputs.upload && secrets.ASC_KEY_ID || '' }}
+          ASC_ISSUER_ID: ${{ inputs.upload && secrets.ASC_ISSUER_ID || '' }}
+          ASC_KEY_P8: ${{ inputs.upload && secrets.ASC_KEY_P8 || '' }}
+        run: |
+          set -euo pipefail
+          required=(MATCH_GIT_PRIVATE_KEY MATCH_PASSWORD)
+          if [[ "$UPLOAD" == true ]]; then
+            required+=(ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8)
+          fi
+          for name in "${required[@]}"; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing brighttube-release environment secret: $name"
+              exit 1
+            fi
+          done
+
+          key_dir="$(mktemp -d)"
+          trap 'rm -rf "$key_dir"' EXIT
+          chmod 700 "$key_dir"
+          install -m 600 /dev/null "$key_dir/key"
+          printf '%s\n' "$MATCH_GIT_PRIVATE_KEY" | tr -d '\r' > "$key_dir/key"
+          unset MATCH_GIT_PRIVATE_KEY
+          printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$key_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i '$key_dir/key' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$key_dir/known_hosts'"
+          export BRIGHTTUBE_MATCH_KEY_FILE="$key_dir/key"
+          bundle exec fastlane ios beta "target:$PLATFORM" "upload:$UPLOAD" "build_number:$BUILD_NUMBER"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BrightTube-${{ matrix.platform }}-${{ github.run_number }}.${{ github.run_attempt }}
+          path: out/testflight/BrightTube-${{ matrix.platform }}.ipa
+          if-no-files-found: error
+          retention-days: 7

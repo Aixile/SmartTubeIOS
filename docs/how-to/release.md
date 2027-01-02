@@ -1,4 +1,4 @@
-> status: current (2026-09-11), partial — see "Not yet documented" below
+> status: current
 
 # How to cut a release
 
@@ -15,10 +15,13 @@
    draft, not a final copy-paste.
 3. `just ci` — must pass before tagging.
 
-## Not yet documented
+## Signed builds and TestFlight
 
-Signing, archiving (`xcodebuild archive`), and TestFlight/App Store Connect upload steps are
-currently done by hand and have no written runbook anywhere in either repo (checked: no
-`archive`/`TestFlight`/`App Store Connect` process doc exists). Whoever runs a release should
-write down the actual steps here the next time they do one, rather than this doc guessing at a
-generic Apple process that might not match how this project actually ships.
+The BrightTube TestFlight workflow on `master` exports signed iOS/iPadOS and tvOS IPAs. Run it first with **Upload the signed builds to TestFlight** disabled and verify both artifacts. Enable upload after the App Store Connect record for `io.github.aixile.brighttube` has iOS and tvOS configured.
+
+### One-time configuration
+
+1. Register `io.github.aixile.brighttube`, `io.github.aixile.brighttube.SafariExtension`, `io.github.aixile.brighttube.shareextension`, and `io.github.aixile.brighttube.downloadwidget` with Apple Developer team `654S6DYXS8`. Add App Store Match profiles for all four iOS targets and for the tvOS app in the private signing repository. The workflow reads those profiles with Fastlane Match.
+2. Have a repository admin create the `brighttube-release` GitHub Actions environment. Limit it to deployments from `master` and require pull request reviews for changes to `master` before adding credentials.
+3. Add `MATCH_GIT_PRIVATE_KEY` (a dedicated read-only deploy key for the private signing repository) and `MATCH_PASSWORD` to that environment.
+4. To enable uploads, add `ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_KEY_P8` (the full key contents) for an App Store Connect key authorized to upload BrightTube builds.
