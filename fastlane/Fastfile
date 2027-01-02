@@ -1,0 +1,110 @@
+require "xcodeproj"
+
+BUNDLE_ID = "io.github.aixile.brighttube"
+TEAM_ID = "654S6DYXS8"
+PROJECT = File.expand_path("../SmartTubeApp/SmartTubeApp.xcodeproj", __dir__)
+RELEASE_TARGETS = {
+  "ios" => {
+    scheme: "SmartTube", destination: "generic/platform=iOS", upload_platform: "ios",
+    targets: {
+      "SmartTube" => BUNDLE_ID,
+      "SafariExtension" => "#{BUNDLE_ID}.SafariExtension",
+      "SmartTubeShareExtension" => "#{BUNDLE_ID}.shareextension",
+      "SmartTubeDownloadWidget" => "#{BUNDLE_ID}.downloadwidget"
+    }
+  },
+  "tvos" => {
+    scheme: "Smart Tube", destination: "generic/platform=tvOS", upload_platform: "appletvos",
+    targets: { "Smart Tube" => BUNDLE_ID }
+  }
+}.freeze
+
+def with_release_signing(bundle_ids, profiles, build_number)
+  project_file = File.join(PROJECT, "project.pbxproj")
+  original = File.binread(project_file)
+  project = Xcodeproj::Project.open(PROJECT)
+  bundle_ids.each do |name, bundle_id|
+    target = project.targets.find { |candidate| candidate.name == name }
+    UI.user_error!("Missing archive target #{name}") unless target
+    release = target.build_configurations.find { |config| config.name == "Release" }
+    UI.user_error!("Missing Release configuration for #{name}") unless release
+
+    settings = release.build_settings
+    settings.delete_if do |key, _|
+      key.match?(/\A(?:PRODUCT_BUNDLE_IDENTIFIER|DEVELOPMENT_TEAM|CODE_SIGN_STYLE|CODE_SIGN_IDENTITY|PROVISIONING_PROFILE(?:_SPECIFIER)?)(?:\[.*\])?\z/)
+    end
+    settings.merge!(
+      "PRODUCT_BUNDLE_IDENTIFIER" => bundle_id,
+      "DEVELOPMENT_TEAM" => TEAM_ID,
+      "CODE_SIGN_STYLE" => "Manual",
+      "CODE_SIGN_IDENTITY" => "Apple Distribution",
+      "PROVISIONING_PROFILE_SPECIFIER" => profiles.fetch(bundle_id),
+      "CURRENT_PROJECT_VERSION" => build_number
+    )
+  end
+  project.save
+  yield
+ensure
+  File.binwrite(project_file, original) if original
+end
+
+default_platform(:ios)
+
+platform :ios do
+  desc "Archive and export one signed platform, with optional TestFlight upload"
+  lane :beta do |options|
+    platform = options.fetch(:target).to_s
+    release = RELEASE_TARGETS[platform]
+    UI.user_error!("Target must be ios or tvos") unless release
+    upload = options[:upload].to_s == "true"
+    build_number = options.fetch(:build_number).to_s
+    UI.user_error!("Expected a numeric build number") unless build_number.match?(/\A[0-9]+(?:\.[0-9]+){0,2}\z/)
+
+    api_key = if upload
+                app_store_connect_api_key(
+                  key_id: ENV.delete("ASC_KEY_ID"),
+                  issuer_id: ENV.delete("ASC_ISSUER_ID"),
+                  key_content: ENV.delete("ASC_KEY_P8"),
+                  set_spaceship_token: false
+                )
+              end
+    setup_ci
+    bundle_ids = release.fetch(:targets)
+    match(platform: platform, app_identifier: bundle_ids.values, team_id: TEAM_ID)
+    profiles = bundle_ids.values.to_h do |bundle_id|
+      key = Match::Utils.environment_variable_name_profile_name(
+        app_identifier: bundle_id, type: "appstore", platform: platform
+      )
+      profile = ENV[key]
+      UI.user_error!("Match did not provide a #{platform} profile for #{bundle_id}") if profile.to_s.empty?
+      [bundle_id, profile]
+    end
+    match_key_file = ENV.delete("BRIGHTTUBE_MATCH_KEY_FILE")
+    File.delete(match_key_file) if match_key_file
+    %w[MATCH_PASSWORD GIT_SSH_COMMAND ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8].each { |name| ENV.delete(name) }
+
+    ipa = with_release_signing(bundle_ids, profiles, build_number) do
+      build_app(
+        workspace: "SmartTube.xcworkspace",
+        scheme: release.fetch(:scheme),
+        destination: release.fetch(:destination),
+        configuration: "Release",
+        export_method: "app-store",
+        skip_profile_detection: true,
+        export_team_id: TEAM_ID,
+        export_options: {
+          signingStyle: "manual", signingCertificate: "Apple Distribution", provisioningProfiles: profiles
+        },
+        output_directory: "out/testflight",
+        output_name: "BrightTube-#{platform}.ipa",
+        clean: true
+      )
+    end
+    if upload
+      upload_to_testflight(
+        api_key: api_key, ipa: ipa, app_identifier: BUNDLE_ID,
+        app_platform: release.fetch(:upload_platform), skip_waiting_for_build_processing: true
+      )
+    end
+  end
+end
